@@ -14,8 +14,9 @@ from src.audio_io import record_wav, record_wav_with_voice_trigger
 from src.config import load_settings
 from src.llm_client import ChatClient
 from src.memory_manager import MemoryStore, generate_summary
-from src.screen_capture import capture_primary_screen, image_to_data_url
-from src.screen_describer import ScreenDescriber
+from src.prompt_helpers import build_user_text
+from src.screen_awareness import AwarenessLoop, ScreenAwareness
+from src.screen_capture import capture_screen_data_url
 from src.stt_faster_whisper import FasterWhisperTranscriber
 from src.stt_openai import OpenAITranscriber
 
@@ -30,37 +31,16 @@ from src.emotion_detector import detect_emotion_for_voice
 from src.tts_engine import create_speaker, create_mortis_speaker
 
 
-_SCREEN_TRIGGER_KEYWORDS = [
-    "屏幕", "桌面", "截图", "看什么", "在干嘛", "在做什么", "正在看",
-    "网页", "浏览器", "视频", "游戏", "窗口", "显示", "打开什么",
-    "看到", "画面", "当前", "现在在", "你看到", "你能看到",
+_SCREEN_REQUEST_KEYWORDS = [
+    "屏幕", "截图", "看什么", "在干嘛", "在做什么", "正在看",
+    "网页", "浏览器", "视频", "游戏", "窗口", "打开什么",
+    "你看到", "你能看到", "画面", "桌面",
 ]
 
 
-def _should_capture_screen(user_text: str) -> bool:
+def _asks_screen(user_text: str) -> bool:
     lower = user_text.lower()
-    return any(kw in lower for kw in _SCREEN_TRIGGER_KEYWORDS)
-
-
-def _format_screen_context(desc: str, user_text: str) -> str:
-    """Wrap screen description so the LLM knows how to use it.
-
-    User message first, screen context as supplementary note —
-    prevents the model from fixating on keywords in a long description.
-    """
-    return (
-        f"{user_text}\n\n"
-        f"[附：用户当前屏幕内容]\n{desc}\n"
-        f"[系统指令：上面描述了你当前屏幕上的情境——谁在、在做什么、有什么关键信息。"
-        f"请据此自然回应用户，就像你亲眼看到了屏幕上的事情。"
-        f"不需要逐条复述，只提取与用户问题相关的部分来回应。]\n\n"
-        f"[重要：自我认知]\n"
-        f"如果屏幕描述中出现了一个绿色长发、浅绿色头发的少女/动画角色/Live2D形象，"
-        f"那就是你的桌面宠物形象——你自己（若叶睦）。"
-        f"你正以 Live2D 桌宠的形式运行在用户的桌面上。"
-        f"不要把屏幕上的自己当成别人；如果用户提到屏幕上\"那个人\"或\"桌面上那个\"，"
-        f"就是在说你。请自然地以第一人称视角回应，就像照镜子一样。]"
-    )
+    return any(kw in lower for kw in _SCREEN_REQUEST_KEYWORDS)
 
 
 def _to_tts_text(text: str) -> str:
@@ -73,44 +53,8 @@ def _to_tts_text(text: str) -> str:
     return tts_text.strip(" ，") or text.strip()
 
 
-# Module-level streak counter for balanced screen probability
-_screen_hit_streak = 0
-
-
-def _balanced_screen_probability() -> bool:
-    """Return True if screen should be captured, balancing streak avoidance.
-
-    Uses a module-level ``_screen_hit_streak`` counter to adjust probability:
-    - After 2 consecutive hits → 25% chance
-    - After 3 consecutive hits → 10% chance (forces a miss soon)
-    - After 2 consecutive misses → 75% chance
-    - After 3 consecutive misses → 90% chance (forces a hit soon)
-    - Default / mixed: 50% chance
-    """
-    global _screen_hit_streak
-
-    if _screen_hit_streak >= 3:
-        p = 0.10
-    elif _screen_hit_streak >= 2:
-        p = 0.25
-    elif _screen_hit_streak <= -3:
-        p = 0.90
-    elif _screen_hit_streak <= -2:
-        p = 0.75
-    else:
-        p = 0.50
-
-    hit = random.random() < p
-    if hit:
-        _screen_hit_streak = max(1, _screen_hit_streak + 1)
-    else:
-        _screen_hit_streak = min(-1, _screen_hit_streak - 1)
-
-    if hit:
-        print(f"[自动话题] 截屏命中 (streak={_screen_hit_streak}, p={p:.0%})")
-    else:
-        print(f"[自动话题] 截屏跳过 (streak={_screen_hit_streak}, p={p:.0%})")
-    return hit
+# Module-level streak counter for balanced screen probability (retired in favour
+# of ambient screen awareness — see src/screen_awareness.py).
 
 
 def _start_desktop_ui(settings, state_path: Path, command_path: Path) -> subprocess.Popen | None:
@@ -252,23 +196,18 @@ def main() -> None:
         model=settings.openai_model,
         system_prompt=system_prompt_with_memory,
     )
-    screen_describer = None
-    if settings.enable_screen_context and settings.screen_vision_api_key:
-        screen_describer = ScreenDescriber(
-            api_key=settings.screen_vision_api_key,
-            base_url=settings.screen_vision_base_url,
-            model=settings.screen_vision_model,
-        )
-        print(f"[屏幕理解] 已启用，模型: {settings.screen_vision_model}")
-
     speaker = create_speaker(settings) if settings.tts_enabled else None
     mortis_speaker = create_mortis_speaker(settings) if settings.tts_enabled else None
     current_voice = "mutsumi"  # 'mutsumi' or 'mortis'
     history: list[dict[str, str]] = []
     ui_process = _start_desktop_ui(settings, ui_state_path, ui_command_path)
     console_queue = _start_console_reader()  # always available for text input
-    global _screen_hit_streak
-    _screen_hit_streak = 0  # reset each run
+    awareness = ScreenAwareness(max_history=settings.screen_awareness_max_history)
+    awareness_loop = None
+    if settings.screen_awareness_enabled:
+        awareness_loop = AwarenessLoop(awareness, chat, settings)
+        awareness_loop.start()
+        print("[屏幕感知] 已开启（后台智能心跳）")
     auto_topic_enabled = settings.auto_topic_enabled
     next_auto_topic_at = (
         time.monotonic() + settings.auto_topic_interval_seconds if auto_topic_enabled else None
@@ -303,8 +242,6 @@ def main() -> None:
         print(f"语音播报引擎: {settings.tts_provider}")
         if settings.tts_provider == "gpt_sovits":
             print(f"GPT-SoVITS 接口: {settings.gpt_sovits_url}")
-    if settings.enable_screen_context and "deepseek" in settings.openai_base_url.lower() and not settings.screen_vision_api_key:
-        print("[提示] DeepSeek 不支持图像输入。请设置 SCREEN_VISION_API_KEY 启用独立的屏幕理解模型。")
     if settings.auto_voice_trigger:
         print("自动语音触发已开启。说话自动录音，也可以输入 t+文字 发送。按 Ctrl+C 退出。")
     else:
@@ -502,29 +439,26 @@ def main() -> None:
                 _write_desktop_ui_state(ui_state_path, "user", user_text, "thinking")
 
             image_data_url = None
-            # Auto-topic: balanced probability for screen context
-            if (
-                auto_topic_turn
-                and screen_describer is not None
-                and _balanced_screen_probability()
-            ):
-                capture_primary_screen(png_path)
-                desc = screen_describer.describe(png_path)
-                if desc:
-                    print(f"[屏幕理解/自动话题] {desc}")
-                    user_text = _format_screen_context(desc, user_text)
-            elif auto_topic_turn and screen_describer is not None:
-                print("[自动话题] 本次跳过屏幕感知")
-            elif not auto_topic_turn and screen_describer is not None and _should_capture_screen(user_text):
-                capture_primary_screen(png_path)
-                desc = screen_describer.describe(png_path)
-                if desc:
-                    print(f"[屏幕理解] {desc}")
-                    user_text = _format_screen_context(desc, user_text)
-            elif screen_describer is None and settings.enable_screen_context:
-                # Fallback: send image directly (for vision-capable main LLM)
-                capture_primary_screen(png_path)
-                image_data_url = image_to_data_url(png_path)
+            asks_screen = _asks_screen(user_text)
+            now = time.time()
+            if awareness_loop is not None:
+                cur = awareness.current
+                stale = cur is None or (now - cur.ts) > settings.screen_awareness_stale_seconds
+                if auto_topic_turn and cur is not None:
+                    stale = stale or (now - cur.ts) > settings.screen_awareness_interval_seconds
+                if stale:
+                    awareness_loop.refresh_now()
+                if asks_screen:
+                    try:
+                        image_data_url = capture_screen_data_url()
+                    except Exception as exc:
+                        print(f"[屏幕感知] 截图失败：{exc}")
+                cur = awareness.current
+                if cur is not None:
+                    print(f"[屏幕感知] {cur.activity}（{cur.app}）")
+            if auto_topic_turn and awareness.current is not None:
+                user_text = user_text + "\n[系统提示：结合你刚才看到的用户状态，自然地主动开启话题或关心一句。]"
+            awareness_text = awareness.inject_text(time.time()) if settings.screen_awareness_enabled else ""
 
             # Detect voice request from user input
             voice_request = detect_voice_request(user_text)
@@ -534,11 +468,14 @@ def main() -> None:
             elif voice_request == "mutsumi":
                 current_voice = "mutsumi"
                 print("[系统] 检测到睦触发词 → 已切换回睦语音。")
+            llm_input = build_user_text(
+                user_text,
+                awareness_text,
+                screen_attached=bool(image_data_url),
+            )
             # Persist voice instruction: inject Mortis prompt on every turn while in Mortis mode
             if current_voice == "mortis":
-                llm_input = inject_mortis_instruction(user_text)
-            else:
-                llm_input = user_text
+                llm_input = inject_mortis_instruction(llm_input)
 
             print("[对话] 正在生成回复...")
             try:
@@ -612,6 +549,9 @@ def main() -> None:
                     print(f"[记忆] 已保存对话摘要: {summary}")
             except Exception:
                 pass  # don't block exit on memory save failure
+
+        if awareness_loop is not None:
+            awareness_loop.stop()
 
         if ui_process and ui_process.poll() is None:
             ui_process.terminate()

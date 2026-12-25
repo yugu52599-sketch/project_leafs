@@ -149,3 +149,132 @@ class AdaptiveBackoff:
             self._interval = min(self._interval * 2.0, self._max)
         else:
             self._interval = self._base
+
+
+class AwarenessLoop:
+    """Background heartbeat: capture screen diff, call the vision model only when needed."""
+
+    def __init__(
+        self,
+        awareness: ScreenAwareness,
+        vision_client,
+        settings,
+        *,
+        capture_dhash=None,
+        capture_data_url=None,
+        stop_event: threading.Event | None = None,
+    ) -> None:
+        from src.screen_capture import (
+            capture_screen_data_url,
+            capture_small_dhash,
+            hamming_distance,
+        )
+
+        self._awareness = awareness
+        self._vision = vision_client
+        self._settings = settings
+        self._capture_dhash = capture_dhash or capture_small_dhash
+        self._capture_data_url = capture_data_url or (
+            lambda: capture_screen_data_url(max_edge=1280, quality=80)
+        )
+        self._hamming = hamming_distance
+        self._stop_event = stop_event or threading.Event()
+        self._paused = False
+        self._thread: threading.Thread | None = None
+        self._last_dhash: int | None = None
+        self._last_call_ts = 0.0
+        self._last_activity_key: tuple[str, str] | None = None
+        self._backoff = AdaptiveBackoff(settings.screen_awareness_interval_seconds)
+
+    # ── lifecycle ────────────────────────────────────────────
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(target=self._run, name="awareness-loop", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        th = self._thread
+        if th is not None and th.is_alive() and th is not threading.current_thread():
+            th.join(timeout=2.0)
+        self._thread = None
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def pause(self) -> None:
+        self._paused = True
+
+    def resume(self) -> None:
+        self._paused = False
+
+    def interval(self) -> float:
+        return self._backoff.interval()
+
+    # ── work ─────────────────────────────────────────────────
+    def _run(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                if not self._paused:
+                    self.poll_once(time.time())
+            except Exception as exc:  # noqa: BLE001
+                print(f"[屏幕感知] 循环异常：{exc}")
+            self._stop_event.wait(timeout=self._backoff.interval())
+
+    def _analyze(self, url: str, now: float) -> bool:
+        try:
+            text = self._vision.reply(SCREEN_AWARENESS_PROMPT, image_data_url=url)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[屏幕感知] 视觉调用失败：{exc}")
+            return False
+        if not text:
+            return False
+        state = parse_awareness_response(text, now)
+        if state is None:
+            return False
+        key = (state.app, state.activity)
+        same = self._last_activity_key is None or key == self._last_activity_key
+        self._awareness.update(state)
+        self._last_call_ts = now
+        self._backoff.record(same)
+        self._last_activity_key = key
+        return True
+
+    def refresh_now(self, timeout: float = 20.0) -> bool:
+        """Force one capture + vision analysis synchronously."""
+        if self._paused:
+            return False
+        try:
+            url = self._capture_data_url()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[屏幕感知] 截屏失败：{exc}")
+            return False
+        return self._analyze(url, time.time())
+
+    def poll_once(self, now: float) -> bool:
+        """One heartbeat: capture a small frame and analyze only if it changed or is due."""
+        if self._paused:
+            return False
+        try:
+            dhash = self._capture_dhash()
+        except Exception:  # noqa: BLE001
+            return False
+        if self._last_dhash is None:
+            changed = True
+        else:
+            changed = self._hamming(dhash, self._last_dhash) > self._settings.screen_awareness_diff_threshold
+        forced = (now - self._last_call_ts) >= self._settings.screen_awareness_refresh_seconds
+        if not changed and not forced:
+            return False
+        if self._last_call_ts and (now - self._last_call_ts) < self._backoff.interval():
+            return False
+        try:
+            url = self._capture_data_url()
+        except Exception:  # noqa: BLE001
+            return False
+        ok = self._analyze(url, now)
+        if ok:
+            self._last_dhash = dhash
+        return ok

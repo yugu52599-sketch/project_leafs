@@ -67,7 +67,7 @@ class OrchestratorTests(unittest.TestCase):
 
         def reply_fn(cid, transcript_text, instruction, stop_event):
             calls.append((cid, instruction))
-            if cid == "sakiko" and "接一句" in instruction:
+            if cid == "mutsumi" and "接一句" in instruction:
                 return "我也来说一句"
             return f"{cid} 的回复"
 

@@ -96,14 +96,20 @@ def _to_list(value: str, default: tuple[str, ...] = ()) -> list[str]:
 
 
 def _resolve_preset_json_path(raw_path: str, project_root: Path) -> str:
+    default_clean = project_root / "presets" / "preset_clean.json"
     if raw_path:
         preset_path = Path(raw_path).expanduser()
         if not preset_path.is_absolute():
             preset_path = (project_root / preset_path).resolve()
         if preset_path.is_file():
             return str(preset_path)
+        if default_clean.is_file():
+            print(f"[配置] 预设 {preset_path.name} 不存在，改用 presets/preset_clean.json")
+            return str(default_clean.resolve())
         raise ValueError(f"PRESET_JSON_PATH 无效：{preset_path}")
 
+    if default_clean.is_file():
+        return str(default_clean.resolve())
     for candidate in project_root.glob("*.json"):
         if candidate.is_file():
             return str(candidate.resolve())
@@ -370,10 +376,6 @@ def load_character_settings(settings: Settings, pack) -> Settings:
     world_book = _resolve(desktop.get("world_book_path", ""))
     preset_raw = desktop.get("preset_json_path", "")
     preset = _resolve(preset_raw)
-    if preset_raw and not preset:
-        fallback = project_root / "魔改预设.json"
-        if fallback.is_file():
-            preset = str(fallback.resolve())
     default_prompt = os.getenv("SYSTEM_PROMPT", "你是一个简洁、可靠的中文语音助手。").strip()
     system_prompt = _compose_system_prompt(
         default_prompt,

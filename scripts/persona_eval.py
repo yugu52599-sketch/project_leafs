@@ -82,6 +82,7 @@ def _old_system_prompt() -> str:
     from src import config
 
     card_text = ""
+    preset_text = ""
     try:
         out = subprocess.run(
             ["git", "-C", str(ROOT), "show", "f609ca0:role_card.json"],
@@ -91,13 +92,29 @@ def _old_system_prompt() -> str:
         card_text = "\n\n".join(s.get("content", "") for s in old_card.get("sections", []))
     except Exception:  # noqa: BLE001
         card_text = ""
-    world = config._load_context_text(str(ROOT / "world_book_ave_mujica_2025.json"))
-    return config._compose_system_prompt(
-        "在不违背角色卡与设定的前提下，请用自然口语化中文回复。",
-        card_text,
-        str(ROOT / "魔改预设.json"),
-        world,
-    )
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(ROOT), "show", "f609ca0:魔改预设.json"],
+            capture_output=True, check=True,
+        )
+        old_preset = json.loads(out.stdout.decode("utf-8"))
+        ptexts = [
+            p.get("content", "")
+            for p in old_preset.get("prompts", [])
+            if p.get("enabled") and p.get("role") == "system"
+        ]
+        preset_text = "\n\n".join(x for x in ptexts if x)
+    except Exception:  # noqa: BLE001
+        preset_text = ""
+    world_text = config._load_context_text(str(ROOT / "world_book_ave_mujica_2025.json"))
+    parts = ["在不违背角色卡与设定的前提下，请用自然口语化中文回复。"]
+    if preset_text:
+        parts.append(preset_text)
+    if world_text:
+        parts.append(world_text)
+    if card_text:
+        parts.append(card_text)
+    return "\n\n".join(parts)
 
 
 def _make_client(system_prompt: str):

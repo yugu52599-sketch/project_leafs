@@ -242,47 +242,7 @@ if ($ttsEnabled -eq "true") {
             exit 0
         }
         if (-not (Test-TcpEndpoint -TargetHost $gptSovitsHost -Port $gptSovitsPort)) {
-            if (
-                -not [string]::IsNullOrWhiteSpace($gptSovitsApiDir) -and
-                -not [string]::IsNullOrWhiteSpace($gptSovitsRuntimePython) -and
-                -not [string]::IsNullOrWhiteSpace($gptSovitsModelPth) -and
-                -not [string]::IsNullOrWhiteSpace($gptSovitsModelCkpt) -and
-                -not [string]::IsNullOrWhiteSpace($gptSovitsRefWav) -and
-                -not [string]::IsNullOrWhiteSpace($gptSovitsPromptText) -and
-                -not [string]::IsNullOrWhiteSpace($gptSovitsPromptLang) -and
-                (Test-Path $gptSovitsApiDir) -and
-                (Test-Path $gptSovitsRuntimePython) -and
-                (Test-Path $gptSovitsModelPth) -and
-                (Test-Path $gptSovitsModelCkpt) -and
-                (Test-Path $gptSovitsRefWav)
-            ) {
-                Write-Host "Starting local GPT-SoVITS API..." -ForegroundColor Cyan
-                $argList = @(
-                    "api.py",
-                    "-a", $gptSovitsHost,
-                    "-p", [string]$gptSovitsPort,
-                    "-s", $gptSovitsModelPth,
-                    "-g", $gptSovitsModelCkpt,
-                    "-dr", $gptSovitsRefWav,
-                    "-dt", $gptSovitsPromptText,
-                    "-dl", $gptSovitsPromptLang
-                )
-                Start-Process -FilePath $gptSovitsRuntimePython -WorkingDirectory $gptSovitsApiDir -ArgumentList $argList -WindowStyle Hidden | Out-Null
-                $ready = $false
-                for ($i = 0; $i -lt 40; $i++) {
-                    Start-Sleep -Milliseconds 1500
-                    if (Test-TcpEndpoint -TargetHost $gptSovitsHost -Port $gptSovitsPort -TimeoutMs 2000) {
-                        $ready = $true
-                        break
-                    }
-                }
-                if (-not $ready) {
-                    Write-Host "GPT-SoVITS API did not become ready in time. Please check the model/service manually." -ForegroundColor Yellow
-                }
-            } else {
-                Write-Host "GPT-SoVITS API is not reachable, and auto-start config is incomplete." -ForegroundColor Yellow
-                Write-Host "Please review GPT_SOVITS_API_DIR / GPT_SOVITS_RUNTIME_PYTHON / GPT_SOVITS_MODEL_PTH / GPT_SOVITS_MODEL_CKPT / GPT_SOVITS_REF_WAV / GPT_SOVITS_PROMPT_TEXT / GPT_SOVITS_PROMPT_LANG in .env." -ForegroundColor Yellow
-            }
+            Write-Host "GPT-SoVITS API is not running; it will be started on demand by the app when TTS is needed." -ForegroundColor Yellow
         }
     } elseif ($ttsProvider -ne "pyttsx3") {
         Write-Host "TTS_PROVIDER must be 'pyttsx3' or 'gpt_sovits'." -ForegroundColor Yellow

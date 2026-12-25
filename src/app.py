@@ -253,6 +253,17 @@ def main() -> None:
 
     tts_manager = TTSManager(settings)
     voice_state = {"current": "mutsumi"}
+
+    def _tts_idle_loop() -> None:
+        while True:
+            time.sleep(60.0)
+            try:
+                if tts_manager.stop_if_idle():
+                    print("[TTS] 闲置超时，已停止 GPT-SoVITS 服务。")
+            except Exception:  # noqa: BLE001
+                pass
+
+    Thread(target=_tts_idle_loop, daemon=True).start()
     transcript = Transcript(max_entries=40)
     turn_ctx: dict = {"image": None, "replies": [], "primary": primary.id}
 
@@ -269,6 +280,8 @@ def main() -> None:
             voice = next((v for v in voices if v.default), voices[0])
         speaker = None
         if settings.tts_enabled and settings.tts_provider == "gpt_sovits":
+            tts_manager.note_activity()
+            tts_manager.ensure_running(timeout=30.0)
             speaker = tts_manager.speaker_for(voice)
         return speaker, voice.id
 
@@ -326,6 +339,10 @@ def main() -> None:
                 char_states[other]["status"] = "idle"
         char_states[cid]["status"] = "speaking"
         push_state()
+        try:
+            tts_manager.note_activity()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             pipeline = VoicePipeline(
                 speaker,

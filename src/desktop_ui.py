@@ -6,6 +6,7 @@ import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from urllib.parse import urlencode
 from urllib.request import urlretrieve
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Qt
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QApplication,
@@ -42,6 +44,14 @@ _ACTION_LABELS = {
     "toggle_awareness": "暂停/恢复感知",
     "quit": "退出",
 }
+
+
+def webview_chromium_flags() -> str:
+    """Low-footprint Chromium flags for the desktop pet web views (no --disable-gpu)."""
+    return (
+        "--enable-low-end-device-mode --process-per-site "
+        "--renderer-process-limit=1 --js-flags=--max-old-space-size=64"
+    )
 
 
 def _ensure_ui_libs(ui_dir: Path) -> None:
@@ -201,6 +211,8 @@ class _CharWindow(QWidget):
             self.move(max(0, x), max(0, y))
 
         self._web = _DragWebView(self)
+        self._profile = QWebEngineProfile(self)
+        self._web.setPage(QWebEnginePage(self._profile, self._web))
         self._web.setStyleSheet("background: transparent;")
         self._web.page().setBackgroundColor(Qt.GlobalColor.transparent)
         self._web.setGeometry(0, 0, width, height)
@@ -713,6 +725,7 @@ def main() -> None:
     else:
         char_defs = []
 
+    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", webview_chromium_flags())
     app = QApplication([])
     app.setStyleSheet(ui_theme.qss())
     controller = DesktopController(

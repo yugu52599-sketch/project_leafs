@@ -112,11 +112,23 @@ class _DragWebView(QWebEngineView):
         super().__init__(parent)
         self._press_global = None
         self._press_window_pos = None
+        self._dragged = False
+        self.context_menu_callback = None
+        self.click_callback = None
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        # QWebEngineView swallows right-clicks into its own page menu; intercept and use ours.
+        if self.context_menu_callback is not None:
+            self.context_menu_callback(event.pos())
+            event.accept()
+            return
+        super().contextMenuEvent(event)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
             self._press_global = event.globalPosition().toPoint()
             self._press_window_pos = self.window().pos()
+            self._dragged = False
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
@@ -124,13 +136,17 @@ class _DragWebView(QWebEngineView):
             now = event.globalPosition().toPoint()
             delta = now - self._press_global
             if delta.manhattanLength() > 4:
+                self._dragged = True
                 self.window().move(self._press_window_pos + delta)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
+            was_click = self._press_global is not None and not self._dragged
             self._press_global = None
             self._press_window_pos = None
+            if was_click and self.click_callback is not None:
+                self.click_callback(event.position().toPoint())
         super().mouseReleaseEvent(event)
 
 
@@ -139,10 +155,18 @@ class _DragHandle(QWidget):
         super().__init__(parent)
         self._press_global = None
         self._press_window_pos = None
+        self.context_menu_callback = None
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setStyleSheet("background: rgba(0, 0, 0, 0.01);")
         self.setCursor(Qt.CursorShape.SizeAllCursor)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        if self.context_menu_callback is not None:
+            self.context_menu_callback(event.pos())
+            event.accept()
+            return
+        super().contextMenuEvent(event)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
@@ -220,11 +244,19 @@ class _CharWindow(QWidget):
         self._drag_handle.raise_()
         self._page_loaded = False
         self._web.loadFinished.connect(lambda ok: setattr(self, "_page_loaded", True))
-        # Right-click menu handled by Qt (not the web view's default menu).
-        self._web.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self._web.customContextMenuRequested.connect(self._show_context_menu)
+        # Right-click menu handled by Qt (overrides the web view's own page menu);
+        # a plain left-click on a character opens the on-demand text input bar.
+        self._web.context_menu_callback = self._show_context_menu
+        self._web.click_callback = self._on_click_char
+        self._drag_handle.context_menu_callback = self._show_context_menu
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_context_menu)
+
+    def _on_click_char(self, pos) -> None:
+        if not self.char_ids or self._on_menu_action is None:
+            return
+        target = self._char_at(pos.x())
+        self._on_menu_action("text_input", target)
 
         self.load_chars(char_defs)
 

@@ -661,7 +661,7 @@ def main() -> None:
     print("语音助手已启动（多角色群聊模式）。")
     print(f"同屏角色: {'、'.join(p.name for p in packs)}（主角色: {primary.name}）")
     print(f"语音播报开关: {'开启' if settings.tts_enabled else '关闭'}（{settings.tts_provider}）")
-    print("控制台输入文字发送；/w 任务 进入工作模式；q 退出。")
+    print("控制台直接输入文字回车发送；桌宠：左键点击角色或右键 → 打字输入；/w 任务 = 工作模式；q 退出。")
     if auto_topic_enabled:
         print(f"自动话题/自动互聊已开启：每 {settings.auto_topic_interval_seconds} 秒尝试一次。")
     if ui_process:

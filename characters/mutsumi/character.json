@@ -92,6 +92,23 @@
           "prompt_text": "ごめんなさい。バンド壊して、ギター下手で、ずっと謝りたかった",
           "prompt_lang": "ja"
         },
+        "rvc": {
+          "model_path": "characters/mutsumi/rvc/mutsumi.pth",
+          "index_path": "characters/mutsumi/rvc/mutsumi.index",
+          "speaker_id": 0,
+          "f0_up_key": 0,
+          "f0_method": "rmvpe",
+          "index_rate": 0.75,
+          "rms_mix_rate": 0.25,
+          "protect": 0.33,
+          "filter_radius": 3,
+          "base_tts": {
+            "voice": "zh-CN-XiaoxiaoNeural",
+            "rate": "+0%",
+            "pitch": "+0Hz",
+            "volume": "+0%"
+          }
+        },
         "emotion_ref_dir": "characters/mutsumi/emotions/mutsumi"
       },
       {
@@ -132,6 +149,23 @@
           "ref_wav": "characters/mutsumi/tts/mortis/(A)なんで？解散なんて話になってなかったじゃない、どうしてそうなるの？.wav",
           "prompt_text": "なんで？解散なんて話になってなかったじゃない、どうしてそうなるの？",
           "prompt_lang": "ja"
+        },
+        "rvc": {
+          "model_path": "characters/mutsumi/rvc/mortis.pth",
+          "index_path": "characters/mutsumi/rvc/mortis.index",
+          "speaker_id": 0,
+          "f0_up_key": 0,
+          "f0_method": "rmvpe",
+          "index_rate": 0.75,
+          "rms_mix_rate": 0.25,
+          "protect": 0.33,
+          "filter_radius": 3,
+          "base_tts": {
+            "voice": "zh-CN-XiaoxiaoNeural",
+            "rate": "+0%",
+            "pitch": "+0Hz",
+            "volume": "+0%"
+          }
         },
         "emotion_ref_dir": "characters/mutsumi/emotions/mortis"
       }

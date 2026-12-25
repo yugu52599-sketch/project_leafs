@@ -112,6 +112,41 @@ class CharactersTests(unittest.TestCase):
         self.assertEqual(packs["mutsumi"].agent.get("role"), "lead")
         self.assertGreaterEqual(len(voice_configs(packs["mutsumi"])), 2)
 
+    def test_voice_configs_parses_rvc(self):
+        desktop = {
+            "voices": [
+                {
+                    "id": "v1",
+                    "default": True,
+                    "rvc": {
+                        "model_path": "characters/a/rvc/v1.pth",
+                        "index_path": "",
+                        "base_tts": {"voice": "zh-CN-XiaoxiaoNeural"},
+                    },
+                },
+                {"id": "v2", "rvc": "bad"},
+            ]
+        }
+        _write_char(self.dir, "a", desktop=desktop)
+        voices = voice_configs(load_characters(self.dir)["a"])
+        self.assertEqual(voices[0].rvc["model_path"], "characters/a/rvc/v1.pth")
+        self.assertIsNone(voices[1].rvc)
+
+    def test_real_project_rvc_voices(self):
+        from src.characters import voice_keyword_map
+
+        root = Path(__file__).resolve().parent.parent
+        packs = load_characters(root / "characters")
+        for v in voice_configs(packs["mutsumi"]):
+            self.assertIsNotNone(v.rvc, v.id)
+            self.assertTrue(v.rvc["model_path"].startswith("characters/mutsumi/rvc/"), v.id)
+        sakiko = voice_configs(packs["sakiko"])
+        self.assertEqual([v.id for v in sakiko], ["sakiko"])
+        self.assertTrue(sakiko[0].default)
+        self.assertEqual(sakiko[0].trigger_keywords, [])
+        self.assertIsNotNone(sakiko[0].rvc)
+        self.assertNotIn("sakiko", voice_keyword_map([packs["mutsumi"], packs["sakiko"]]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ class VoiceConfig:
     trigger_keywords: list[str] = field(default_factory=list)
     gpt_sovits: dict | None = None
     emotion_ref_dir: str | None = None
+    rvc: dict | None = None
 
 
 @dataclass
@@ -93,6 +94,7 @@ def voice_configs(pack: CharacterPack) -> list[VoiceConfig]:
                 trigger_keywords=[str(k) for k in (item.get("trigger_keywords") or [])],
                 gpt_sovits=item.get("gpt_sovits") if isinstance(item.get("gpt_sovits"), dict) else None,
                 emotion_ref_dir=item.get("emotion_ref_dir"),
+                rvc=item.get("rvc") if isinstance(item.get("rvc"), dict) else None,
             )
         )
     return out

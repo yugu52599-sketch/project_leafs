@@ -13,7 +13,7 @@ class MenuActionsTests(unittest.TestCase):
         }
         self.assertEqual(
             menu_actions(state),
-            ["group_chat", "text_input", "agent", "detach", "settings", "toggle_awareness", "quit"],
+            ["group_chat", "text_input", "agent", "zoom_in", "zoom_out", "detach", "settings", "toggle_awareness", "quit"],
         )
 
     def test_single_character_has_no_detach(self):

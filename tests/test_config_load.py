@@ -1,0 +1,80 @@
+import os
+import unittest
+from unittest import mock
+
+from src import config
+
+
+BASE_ENV = {
+    "OPENAI_API_KEY": "sk-test",
+    "OPENAI_BASE_URL": "https://api.deepseek.com",
+    "OPENAI_MODEL": "deepseek-flash",
+    "ROLE_CARD_PATH": "",
+    "PRESET_JSON_PATH": "world_book_template.json",
+    "WORLD_BOOK_PATH": "",
+    "TTS_PROVIDER": "pyttsx3",
+    "GPT_SOVITS_REF_WAV": "",
+    "MORTIS_REF_WAV": "",
+    "L2D_MODEL_PATH": "",
+    "ENABLE_DESKTOP_UI": "false",
+}
+
+
+class ConfigLoadTests(unittest.TestCase):
+    def _load(self, extra=None):
+        env = dict(BASE_ENV)
+        env.update(extra or {})
+        with mock.patch.dict(os.environ, env, clear=True):
+            # clear=True removes PATH; keep a sane PATH for Path operations
+            os.environ["PATH"] = os.environ.get("PATH", "")
+            return config.load_settings()
+
+    def test_defaults(self):
+        s = self._load()
+        self.assertEqual(s.llm_reasoning_effort, "none")
+        self.assertEqual(s.active_characters, ["mutsumi"])
+        self.assertIs(s.agent_enabled, False)
+        self.assertEqual(s.screen_awareness_interval_seconds, 45)
+        self.assertIs(s.screen_awareness_enabled, True)
+        self.assertEqual(s.group_chime_probability, 0.35)
+        self.assertEqual(s.tts_idle_stop_seconds, 600)
+        self.assertEqual(s.max_onscreen_characters, 3)
+        self.assertEqual(s.max_detached_windows, 1)
+        self.assertIs(s.agent_require_approval, True)
+        self.assertIs(s.tts_keep_alive, False)
+        self.assertEqual(s.group_chat_trigger_keywords, ["你们聊聊", "你们说说话", "你们互相聊聊"])
+
+    def test_removed_fields_absent(self):
+        s = self._load()
+        for attr in ("screen_vision_api_key", "stt_provider", "faster_whisper_device", "record_seconds"):
+            self.assertFalse(hasattr(s, attr), attr)
+
+    def test_custom_values(self):
+        s = self._load(
+            {
+                "ACTIVE_CHARACTERS": "mutsumi, sakiko",
+                "LLM_REASONING_EFFORT": "low",
+                "AGENT_ENABLED": "true",
+                "AGENT_TRIGGER_KEYWORDS": "帮我, 干活",
+                "GROUP_CHAT_TRIGGER_KEYWORDS": "聊聊吧",
+                "SCREEN_AWARENESS_INTERVAL_SECONDS": "30",
+                "TTS_KEEP_ALIVE": "1",
+            }
+        )
+        self.assertEqual(s.active_characters, ["mutsumi", "sakiko"])
+        self.assertEqual(s.llm_reasoning_effort, "low")
+        self.assertIs(s.agent_enabled, True)
+        self.assertEqual(s.agent_trigger_keywords, ["帮我", "干活"])
+        self.assertEqual(s.group_chat_trigger_keywords, ["聊聊吧"])
+        self.assertEqual(s.screen_awareness_interval_seconds, 30)
+        self.assertIs(s.tts_keep_alive, True)
+
+    def test_bot_settings_still_load(self):
+        with mock.patch.dict(os.environ, BASE_ENV, clear=True):
+            b = config.load_bot_settings()
+        self.assertEqual(b.ws_url, "ws://127.0.0.1:3001")
+        self.assertIn(b.auto_reply_mode, ("chance", "continuous"))
+
+
+if __name__ == "__main__":
+    unittest.main()

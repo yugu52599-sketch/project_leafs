@@ -245,7 +245,8 @@ def main() -> None:
 
     # ── state / awareness / tts ──
     char_states: dict[str, dict] = {
-        cid: {"status": "idle", "emotion": "", "voice": "mutsumi"} for cid in char_order
+        cid: {"status": "idle", "emotion": "", "voice": "mutsumi", "text": "", "text_id": 0}
+        for cid in char_order
     }
 
     chat_ctx = {"chatting": False}
@@ -365,6 +366,15 @@ def main() -> None:
         return visible
 
     def speak_fn(cid: str, text: str, stop_event) -> None:
+        # Publish the speech text + speaking status FIRST: pick_speaker() may block
+        # for tens of seconds while the local RVC service cold-starts.
+        char_states[cid]["text"] = text
+        char_states[cid]["text_id"] = int(char_states[cid].get("text_id", 0)) + 1
+        for other in char_order:
+            if other != cid and char_states[other]["status"] in ("speaking", "thinking"):
+                char_states[other]["status"] = "idle"
+        char_states[cid]["status"] = "speaking"
+        push_state()
         speaker, voice_mode = pick_speaker(cid)
         emotion = ""
         try:
@@ -373,10 +383,6 @@ def main() -> None:
             emotion = ""
         char_states[cid]["emotion"] = emotion
         char_states[cid]["voice"] = voice_mode
-        for other in char_order:
-            if other != cid and char_states[other]["status"] in ("speaking", "thinking"):
-                char_states[other]["status"] = "idle"
-        char_states[cid]["status"] = "speaking"
         push_state()
         try:
             tts_manager.note_activity()

@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 import requests
 
 from src.tts_engine import GPTSoVITSSpeaker
+from src.rvc_tts import RVCSpeaker
 
 
 def _default_port_open(host: str, port: int) -> bool:
@@ -18,6 +19,16 @@ def _default_port_open(host: str, port: int) -> bool:
         with socket.create_connection((host, port), timeout=1.0):
             return True
     except OSError:
+        return False
+
+
+def _default_health(url: str) -> bool:
+    try:
+        resp = requests.get(f"{url.rstrip('/')}/health", timeout=2)
+        if resp.status_code != 200:
+            return False
+        return bool(resp.json().get("ok"))
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -41,10 +52,11 @@ def _vget(voice, key: str, default=None):
 
 
 class TTSManager:
-    def __init__(self, settings, process_launcher=None, port_checker=None) -> None:
+    def __init__(self, settings, process_launcher=None, port_checker=None, health_checker=None) -> None:
         self._settings = settings
         self._process_launcher = process_launcher or self._default_launch
         self._port_checker = port_checker or _default_port_open
+        self._health_checker = health_checker or _default_health
         self._proc = None
         self._last_loaded: tuple[str, str] | None = None
         self._last_activity = time.monotonic()
@@ -59,7 +71,31 @@ class TTSManager:
         port = parsed.port or 9880
         return host, port
 
+    def _rvc_url(self) -> str:
+        return (getattr(self._settings, "rvc_url", "") or "http://127.0.0.1:9890").rstrip("/")
+
+    def _rvc_port(self) -> int:
+        parsed = urlparse(self._rvc_url())
+        return parsed.port or 9890
+
     def _default_launch(self, settings):
+        if settings.tts_provider == "rvc":
+            cmd = [
+                _abs(settings.rvc_runtime_python),
+                _abs("src/rvc_server.py"),
+                "--port",
+                str(self._rvc_port()),
+                "--rvc-dir",
+                _abs(settings.rvc_dir),
+                "--device",
+                settings.rvc_device,
+            ]
+            return subprocess.Popen(
+                cmd,
+                cwd=str(_PROJECT_ROOT),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         host, port = self._host_port()
         api_dir = _abs(settings.gpt_sovits_api_dir)
         cmd = [
@@ -88,12 +124,28 @@ class TTSManager:
         )
 
     def ensure_running(self, timeout: float = 90.0) -> bool:
+        s = self._settings
+        if s.tts_provider == "rvc":
+            if self._health_checker(self._rvc_url()):
+                return True
+            if not (getattr(s, "rvc_runtime_python", "") and getattr(s, "rvc_dir", "")):
+                return False
+            try:
+                self._proc = self._process_launcher(s)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[TTS] 启动 RVC 服务失败：{exc}")
+                return False
+            deadline = time.monotonic() + max(0.0, timeout)
+            while time.monotonic() < deadline:
+                if self._health_checker(self._rvc_url()):
+                    return True
+                time.sleep(0.5)
+            return False
         host, port = self._host_port()
         if self._port_checker(host, port):
             return True
-        if self._settings.tts_provider != "gpt_sovits":
+        if s.tts_provider != "gpt_sovits":
             return False
-        s = self._settings
         if not (s.gpt_sovits_api_dir and s.gpt_sovits_runtime_python and s.gpt_sovits_model_pth and s.gpt_sovits_model_ckpt):
             return False
         try:
@@ -156,8 +208,24 @@ class TTSManager:
         return True
 
     # ── voice → speaker ──────────────────────────────────────
-    def speaker_for(self, voice, emotion_ref_dir: str | None = None) -> GPTSoVITSSpeaker | None:
-        if self._settings.tts_provider != "gpt_sovits":
+    def speaker_for(self, voice, emotion_ref_dir: str | None = None) -> GPTSoVITSSpeaker | RVCSpeaker | None:
+        s = self._settings
+        if s.tts_provider == "rvc":
+            rvc = _vget(voice, "rvc", None)
+            if not isinstance(rvc, dict) or not rvc.get("model_path"):
+                return None
+            return RVCSpeaker(
+                rvc=rvc,
+                server_url=self._rvc_url(),
+                timeout=s.rvc_timeout,
+                edge_defaults={
+                    "voice": s.edge_tts_voice,
+                    "rate": s.edge_tts_rate,
+                    "pitch": s.edge_tts_pitch,
+                    "volume": s.edge_tts_volume,
+                },
+            )
+        if s.tts_provider != "gpt_sovits":
             return None
         gs = _vget(voice, "gpt_sovits", None)
         if not gs:

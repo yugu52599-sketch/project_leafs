@@ -43,6 +43,15 @@ def _settings(**overrides):
         gpt_sovits_model_ckpt="m.ckpt",
         tts_idle_stop_seconds=600,
         tts_keep_alive=False,
+        rvc_url="http://127.0.0.1:9890",
+        rvc_dir="RVC",
+        rvc_runtime_python="RVC/.venv/Scripts/python.exe",
+        rvc_device="cuda:0",
+        rvc_timeout=120,
+        edge_tts_voice="zh-CN-XiaoxiaoNeural",
+        edge_tts_rate="+0%",
+        edge_tts_pitch="+0Hz",
+        edge_tts_volume="+0%",
     )
     base.update(overrides)
     return SimpleNamespace(**base)
@@ -194,6 +203,88 @@ class TTSManagerTests(unittest.TestCase):
             m.speaker_for(mortis)
         self.assertEqual(post.call_count, 2)
         self.assertEqual(post.call_args_list[1].kwargs["json"]["gpt_model_path"], _abs_path("b.pth"))
+
+
+class TTSManagerRvcTests(unittest.TestCase):
+    def test_ensure_running_rvc_uses_health_checker(self):
+        calls = []
+
+        def health(url):
+            calls.append(url)
+            return len(calls) >= 2  # first check fails, after launch succeeds
+
+        launched = []
+        m = TTSManager(
+            _settings(tts_provider="rvc"),
+            process_launcher=lambda s: launched.append(s) or FakeProc(),
+            health_checker=health,
+        )
+        self.assertTrue(m.ensure_running(timeout=1.0))
+        self.assertEqual(len(launched), 1)
+        self.assertEqual(calls[0], "http://127.0.0.1:9890")
+
+    def test_ensure_running_rvc_skips_launch_when_healthy(self):
+        launched = []
+        m = TTSManager(
+            _settings(tts_provider="rvc"),
+            process_launcher=lambda s: launched.append(s) or FakeProc(),
+            health_checker=lambda url: True,
+        )
+        self.assertTrue(m.ensure_running())
+        self.assertEqual(launched, [])
+
+    def test_ensure_running_rvc_missing_runtime_returns_false(self):
+        launched = []
+        m = TTSManager(
+            _settings(tts_provider="rvc", rvc_runtime_python=""),
+            process_launcher=lambda s: launched.append(s) or FakeProc(),
+            health_checker=lambda url: False,
+        )
+        self.assertFalse(m.ensure_running(timeout=0.1))
+        self.assertEqual(launched, [])
+
+    def test_speaker_for_rvc(self):
+        from src.rvc_tts import RVCSpeaker
+
+        voice = {
+            "id": "v",
+            "rvc": {"model_path": "characters/mutsumi/rvc/mutsumi.pth", "base_tts": {"rate": "+2%"}},
+        }
+        m = TTSManager(_settings(tts_provider="rvc"))
+        sp = m.speaker_for(voice)
+        self.assertIsInstance(sp, RVCSpeaker)
+        self.assertEqual(sp._base_tts["rate"], "+2%")
+        self.assertEqual(sp._base_tts["voice"], "zh-CN-XiaoxiaoNeural")
+        self.assertEqual(sp._server_url, "http://127.0.0.1:9890")
+        self.assertIsNone(m.speaker_for({"id": "v", "rvc": None}))
+        self.assertIsNone(m.speaker_for({"id": "v"}))
+
+    def test_speaker_for_rvc_ignores_gpt_voices(self):
+        m = TTSManager(_settings(tts_provider="rvc"))
+        self.assertIsNone(m.speaker_for({"id": "v", "gpt_sovits": {"ref_wav": "a.wav"}}))
+
+    def test_default_launch_rvc_command(self):
+        m = TTSManager(_settings(tts_provider="rvc"))
+        with mock.patch("src.tts_manager.subprocess.Popen") as popen:
+            m._default_launch(m._settings)
+        cmd = popen.call_args[0][0]
+        self.assertEqual(cmd[0], _abs_path("RVC/.venv/Scripts/python.exe"))
+        self.assertTrue(cmd[1].endswith("rvc_server.py"))
+        self.assertEqual(cmd[cmd.index("--port") + 1], "9890")
+        self.assertEqual(cmd[cmd.index("--device") + 1], "cuda:0")
+        self.assertEqual(cmd[cmd.index("--rvc-dir") + 1], _abs_path("RVC"))
+
+    def test_rvc_stop_if_idle(self):
+        proc = FakeProc()
+        m = TTSManager(
+            _settings(tts_provider="rvc"),
+            process_launcher=lambda s: proc,
+            health_checker=lambda url: False,
+        )
+        self.assertFalse(m.ensure_running(timeout=0.05))
+        m.note_activity(now=1000.0)
+        self.assertTrue(m.stop_if_idle(now=1700.0))
+        self.assertTrue(proc.terminated)
 
 
 if __name__ == "__main__":

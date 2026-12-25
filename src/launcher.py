@@ -79,6 +79,16 @@ def _port_open(host: str, port: int, timeout: float = 0.2) -> bool:
         return False
 
 
+def tts_provider_summary(env: dict) -> tuple[str, str]:
+    """Return (provider, service_url) for the launcher overview TTS row."""
+    provider = (env.get("TTS_PROVIDER") or "rvc").strip().lower()
+    if provider == "rvc":
+        return "rvc", (env.get("RVC_URL") or "http://127.0.0.1:9890").strip()
+    if provider == "gpt_sovits":
+        return "gpt_sovits", (env.get("GPT_SOVITS_URL") or "http://127.0.0.1:9880").strip()
+    return "pyttsx3", ""
+
+
 # ── schema-driven field rows ────────────────────────────────
 
 
@@ -383,13 +393,15 @@ class Launcher(QMainWindow):
 
         api_key = env.get("OPENAI_API_KEY", "")
         status_row("大模型", env.get("OPENAI_MODEL", "deepseek-flash"), "可用" if api_key else "未配置", not api_key)
-        if env.get("TTS_PROVIDER", "gpt_sovits") == "gpt_sovits":
-            url = env.get("GPT_SOVITS_URL", "http://127.0.0.1:9880")
-            host_port = url.split("://")[-1].split(":")
+        provider, tts_url = tts_provider_summary(env)
+        if provider in ("rvc", "gpt_sovits"):
+            host_port = tts_url.split("://")[-1].split(":")
             host = host_port[0] or "127.0.0.1"
-            port = int(host_port[1]) if len(host_port) > 1 and host_port[1].isdigit() else 9880
+            default_port = 9890 if provider == "rvc" else 9880
+            port = int(host_port[1]) if len(host_port) > 1 and host_port[1].isdigit() else default_port
             running = _port_open(host, port)
-            status_row("语音合成", f"GPT-SoVITS · {url}", "运行中" if running else "服务未启动（用时按需启动）", not running)
+            label = "RVC" if provider == "rvc" else "GPT-SoVITS"
+            status_row("语音合成", f"{label} · {tts_url}", "运行中" if running else "服务未启动（用时按需启动）", not running)
         else:
             status_row("语音合成", "pyttsx3 系统朗读", "可用", False)
         awareness_on = _to_bool(env.get("SCREEN_AWARENESS_ENABLED", "true"))
@@ -461,9 +473,9 @@ class Launcher(QMainWindow):
             vlabel.setProperty("role", "muted")
             h.addWidget(vlabel)
             preview = QPushButton("试听")
-            preview.setEnabled(bool(voices) and any(v.gpt_sovits for v in voices))
+            preview.setEnabled(bool(voices) and any(v.gpt_sovits or v.rvc for v in voices))
             if voices:
-                v0 = next((v for v in voices if v.gpt_sovits), None)
+                v0 = next((v for v in voices if v.gpt_sovits or v.rvc), None)
                 if v0 is not None:
                     preview.clicked.connect(lambda _=False, p=pack, v=v0: self._on_preview_voice(p, v))
             h.addWidget(preview)
@@ -631,22 +643,28 @@ class Launcher(QMainWindow):
 
                 settings = self._tts_settings()
                 manager = TTSManager(settings)
-                set_status("试听：正在确认 GPT-SoVITS 语音服务…")
+                set_status("试听：正在确认语音服务…")
                 t0 = _time.monotonic()
                 if not manager.ensure_running(timeout=120.0):
-                    msg = (
-                        "试听失败：GPT-SoVITS 未运行且无法自动启动。"
-                        "请在「语音」页检查 GPT_SOVITS_API_DIR / RUNTIME_PYTHON / MODEL_PTH / MODEL_CKPT 配置，或手动启动服务。"
-                    )
+                    if settings.tts_provider == "rvc":
+                        msg = (
+                            "试听失败：RVC 服务未运行且无法自动启动。"
+                            "请在「语音」页检查 RVC_DIR / RVC_RUNTIME_PYTHON，或先运行 scripts/setup_rvc.py。"
+                        )
+                    else:
+                        msg = (
+                            "试听失败：GPT-SoVITS 未运行且无法自动启动。"
+                            "请在「语音」页检查 GPT_SOVITS_API_DIR / RUNTIME_PYTHON / MODEL_PTH / MODEL_CKPT 配置，或手动启动服务。"
+                        )
                     print(f"[试听] {msg}")
                     set_status(msg)
                     return
                 took = _time.monotonic() - t0
                 if took > 2.0:
-                    set_status(f"试听：GPT-SoVITS 已启动（{took:.0f}s），正在合成…")
+                    set_status(f"试听：语音服务已启动（{took:.0f}s），正在合成…")
                 speaker = manager.speaker_for(voice)
                 if speaker is None:
-                    set_status("试听失败：当前合成引擎不是 gpt_sovits，或该角色未配置语音权重")
+                    set_status("试听失败：当前合成引擎与角色语音配置不匹配（检查 TTS_PROVIDER 与角色 rvc/gpt_sovits 配置）")
                     return
                 data, sr = speaker.synthesize(f"你好，我是{pack.name}。")
                 set_status(f"试听：正在播放「{pack.name}」…")
@@ -673,7 +691,16 @@ class Launcher(QMainWindow):
             return (env.get(key) or default).strip()
 
         return SimpleNamespace(
-            tts_provider=g("TTS_PROVIDER", "gpt_sovits").lower(),
+            tts_provider=g("TTS_PROVIDER", "rvc").lower(),
+            rvc_url=g("RVC_URL", "http://127.0.0.1:9890"),
+            rvc_dir=g("RVC_DIR", "RVC"),
+            rvc_runtime_python=g("RVC_RUNTIME_PYTHON", "RVC/.venv/Scripts/python.exe"),
+            rvc_device=g("RVC_DEVICE", "cuda:0"),
+            rvc_timeout=max(10, _to_int(g("RVC_TIMEOUT", "120"), 120)),
+            edge_tts_voice=g("EDGE_TTS_VOICE", "zh-CN-XiaoxiaoNeural"),
+            edge_tts_rate=g("EDGE_TTS_RATE", "+0%"),
+            edge_tts_pitch=g("EDGE_TTS_PITCH", "+0Hz"),
+            edge_tts_volume=g("EDGE_TTS_VOLUME", "+0%"),
             gpt_sovits_url=g("GPT_SOVITS_URL", "http://127.0.0.1:9880"),
             gpt_sovits_text_lang=g("GPT_SOVITS_TEXT_LANG", "zh"),
             gpt_sovits_prompt_lang=g("GPT_SOVITS_PROMPT_LANG", "ja"),

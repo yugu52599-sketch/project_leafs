@@ -82,6 +82,8 @@ def _start_desktop_ui(settings, state_path: Path, command_path: Path, chars_json
         str(settings.l2d_window_x),
         "--y",
         str(settings.l2d_window_y),
+        "--scale",
+        str(settings.pet_scale),
     ]
     if chars_json:
         cmd.extend(["--characters", chars_json])
@@ -277,13 +279,14 @@ def main() -> None:
 
     tts_manager = TTSManager(settings)
     voice_state = {"current": "mutsumi"}
+    rvc_warned: set[str] = set()
 
     def _tts_idle_loop() -> None:
         while True:
             time.sleep(60.0)
             try:
                 if tts_manager.stop_if_idle():
-                    print("[TTS] 闲置超时，已停止 GPT-SoVITS 服务。")
+                    print("[TTS] 闲置超时，已停止 TTS 服务。")
             except Exception:  # noqa: BLE001
                 pass
 
@@ -303,12 +306,15 @@ def main() -> None:
         else:
             voice = next((v for v in voices if v.default), voices[0])
         speaker = None
-        if settings.tts_enabled and settings.tts_provider == "gpt_sovits":
+        if settings.tts_enabled and settings.tts_provider in ("gpt_sovits", "rvc"):
             tts_manager.note_activity()
             if not tts_manager.ensure_running(timeout=90.0):
-                print("[TTS] GPT-SoVITS 未就绪，本次只输出文字。")
+                print("[TTS] TTS 服务未就绪，本次只输出文字。")
                 return None, voice.id
             speaker = tts_manager.speaker_for(voice)
+            if speaker is None and settings.tts_provider == "rvc" and voice.id not in rvc_warned:
+                rvc_warned.add(voice.id)
+                print(f"[TTS] 语音 {voice.id} 未配置 RVC 模型，本次只输出文字。")
         elif settings.tts_enabled and settings.tts_provider == "pyttsx3":
             try:
                 speaker = create_speaker(settings)

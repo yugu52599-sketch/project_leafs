@@ -27,6 +27,10 @@ class PrepareShareTests(unittest.TestCase):
         self._write(".env", "OPENAI_API_KEY=secret")
         self._write("characters/mutsumi/tts/mutsumi/x.pth")
         self._write("characters/mutsumi/emotions/mutsumi/normal/n1.wav")
+        self._write("characters/mutsumi/rvc/mutsumi.pth")
+        self._write("characters/mutsumi/rvc/mutsumi.index")
+        self._write("characters/sakiko/rvc/sakiko.pth")
+        self._write("RVC/requirements.txt", "x")
         self._write("characters/mutsumi/character.json", '{"id":"mutsumi"}')
         self._write("characters/mutsumi/live2d/model.moc3")
         self._write("characters/sakiko/live2d/texture.png")
@@ -46,6 +50,9 @@ class PrepareShareTests(unittest.TestCase):
             "runtime",
             "characters/mutsumi/tts",
             "characters/mutsumi/emotions",
+            "characters/mutsumi/rvc",
+            "characters/sakiko/rvc",
+            "RVC",
             "characters/mutsumi/live2d/model.moc3",
             "characters/sakiko/live2d/texture.png",
         ):

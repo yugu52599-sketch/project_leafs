@@ -21,6 +21,7 @@ EXCLUDE_NAMES = {
     ".env",
     "GPT-SoVITS-v2pro-20250604",
     "NapCat-OneKey",
+    "RVC",
     "docs",
     "__pycache__",
     ".git",
@@ -30,8 +31,10 @@ EXCLUDE_GLOBS = (
     "characters/*/live2d/*",
     "characters/*/tts/*",
     "characters/*/emotions/*",
+    "characters/*/rvc/*",
     "*.pth",
     "*.ckpt",
+    "*.index",
     "*.moc",
     "*.moc3",
 )

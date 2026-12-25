@@ -11,11 +11,11 @@
 ## 她能做什么
 
 - **持续屏幕感知**：后台智能心跳（默认每 45 秒，画面变化才调视觉模型）理解「用户正在做什么 / 当下应用 / 关键细节 / 状态倾向」；每轮对话自然带上，聊天时像在旁边看着你；定时话题用你正在做的事开场。右键可随时「暂停/恢复感知」。
-- **文字对话 + 流式语音播报**：输入文字 → 流式回复 → 分句 → GPT-SoVITS 边合成边播；随时可打断。**语音输入（STT）已移除**（打字更好用）。
-- **Live2D 桌宠**：可拖动、可拆出独立窗口；表情/idle 动作联动情绪，口型按音频包络驱动，视线跟随鼠标；支持 Cubism 2 `.moc` 与 Cubism 3/4 `.moc3`。
+- **文字对话 + 流式语音播报**：输入文字 → 流式回复 → 分句 → 边合成边播（默认 `rvc`：edge-tts 基础语音 → 本地 RVC 换成角色音色；也可切回 `gpt_sovits` / `pyttsx3`）；随时可打断。**语音输入（STT）已移除**（打字更好用）。
+- **Live2D 桌宠**：角色说话时头顶出现纸面对话气泡（打字机、悬停暂停、长文本内滚动）；角色本体直接拖动、悬停出胶囊按钮、右键完整菜单、空白处鼠标穿透、位置与大小记忆、滚轮/菜单缩放；可拆出独立窗口；表情/idle 动作联动情绪，口型按音频包络驱动，视线跟随鼠标；支持 Cubism 2 `.moc` 与 Cubism 3/4 `.moc3`。
 - **多角色同屏 + 人类式群聊**：同屏多个角色（并排或拆出独立窗口）；你说话时点名者必答、其他角色「听得到」并自主决定要不要接话（`[PASS]` 机制，带概率与链长上限）；「她们聊聊」支持右键菜单 / 触发词（你们聊聊…）/ 定时自动三入口。
 - **双人格（睦 / Mortis）**：关键词切换（小莫/墨提斯… ↔ 小睦/若叶睦/黄瓜…）；强烈情绪下模型可以把 `<!--mortis-->` 放在回复最开头自行切换（保持到下次睦触发词）。
-- **情绪语音**：按回复情绪切换 normal / excited / cold / doubt 参考音频（`EMOTION_VOICE_ENABLED`）。
+- **情绪语音**：按回复情绪（normal / excited / cold / doubt）调整语音：RVC 改 edge-tts 语速/音调，GPT-SoVITS 切换参考音频（`EMOTION_VOICE_ENABLED`）。
 - **角色包**：`characters/<id>/character.json` 统一管理角色卡、世界书、预设、Live2D、语音、触发词、Agent 角色；桌面与 QQ Bot 共用。
 - **API 供应商自由配置**：参考 cc-switch 的 profile 管理（名称 / 协议 `openai_chat` 或 `anthropic_messages` / Base URL / API Key / 模型），对话 / Agent / 视觉 / 摘要分别指派；「测试连接」输出 chat / stream / vision / tools 能力徽章。
 - **Agent 工作模式（默认关闭）**：自研轻量循环（读/写/编辑文件、列目录、grep、PowerShell 命令、网页抓取）+ 权限审批条（写入/命令需确认，编辑显示 diff）+ 审计日志；主角色是主代理，可把子任务派给在场且设为 `sub` 的子代理角色。
@@ -35,6 +35,10 @@ pip install -r requirements.txt
 copy .env.example .env
 python -m src.launcher      # 图形化配置与启动（或直接双击根目录唯一的 launch.bat）
 # 在启动器里点「启动桌面版」启动主程序；「保存并启动 QQ Bot」启动 QQ Bot（需先开 NapCatQQ）
+
+# 3.（可选）RVC 语音：一键安装官方 RVC 仓库 + 独立 py3.12 环境 + ffmpeg + HuBERT/RMVPE（幂等，可重试）
+.venv\Scripts\python.exe scripts\setup_rvc.py
+# 模型 .pth/.index 放到 characters/<id>/rvc/（ASCII 文件名），character.json 的 voices[].rvc 指向它
 ```
 
 最低配置：在 `.env` 或启动器「大脑 → 供应商」里填你的 API（如 DeepSeek：`https://api.deepseek.com`、模型 `deepseek-flash`）。
@@ -43,12 +47,15 @@ python -m src.launcher      # 图形化配置与启动（或直接双击根目�
 
 | 操作 | 怎么做 |
 |---|---|
-| 文字输入 | 桌宠右键「打字输入」弹出输入栏；或控制台直接输入文字 |
-| 她们聊聊 | 右键菜单「她们聊聊」，或说「你们聊聊 / 你们说说话」；到定时间隔也会自动开始 |
+| 拖动桌宠 | 直接按住角色拖动（记住位置）；透明空白处点击会穿透到桌面 |
+| 角色旁 UI | 鼠标悬停角色 → 右侧（放不下时左侧）弹出胶囊：打字 / 帮忙 / 她们聊聊 / 更多 |
+| 文字输入 | 左键点击角色弹出输入条；或悬停胶囊「打字」；或控制台直接输入文字 |
+| 缩放大小 | 鼠标在角色上滚动滚轮，或右键菜单「放大 / 缩小」（0.6–1.8 倍，记住大小） |
+| 她们聊聊 | 右键菜单「她们聊聊 / 停止闲聊」，或说「你们聊聊 / 你们说说话」；到定时间隔也会自动开始 |
 | 拆出窗口 | 右键任意角色 →「拆出窗口」/「收回窗口」 |
 | 暂停感知 | 右键「暂停/恢复感知」 |
-| 让她帮忙 | 输入 `/w 任务`（需先在启动器「大脑 → Agent」启用 Agent）；写文件/命令前弹审批条 |
-| 打断 | 播报中右键/输入栏按钮变「停止」，或输入新文字 |
+| 让她帮忙 | 胶囊「帮忙」或右键「让她帮忙…」，或输入 `/w 任务`（需先在启动器「大脑 → Agent」启用 Agent）；写文件/命令前弹审批条 |
+| 打断 | 播报中右键「打断」/输入栏按钮变「停止」，或输入新文字（气泡立即消失） |
 | 退出 | 右键「退出」，或控制台 `q` |
 
 ## 她怎么运作
@@ -62,7 +69,7 @@ python -m src.launcher      # 图形化配置与启动（或直接双击根目�
            ↓
    ChatClient / AnthropicClient（按供应商 profile）流式回复
            ↓
-   StreamSanitizer → SentenceSplitter → GPT-SoVITS 分句预取播报（可打断）
+   StreamSanitizer → SentenceSplitter → 分句预取播报（默认 edge-tts → RVC；可打断）
            ↓
    状态/情绪 → Live2D 表情/动作/口型 · 窗口状态
 ```
@@ -86,10 +93,14 @@ GROUP_CHIME_PROBABILITY=0.35
 GROUP_MAX_CHIME_CHAIN=2
 
 # 语音（仅输出）
-TTS_PROVIDER=gpt_sovits            # 或 pyttsx3
-GPT_SOVITS_URL=http://127.0.0.1:9880
+TTS_PROVIDER=rvc                   # rvc（默认）| gpt_sovits | pyttsx3
+RVC_URL=http://127.0.0.1:9890      # 本地 RVC 服务（按需自动拉起，闲置自动停）
+RVC_DEVICE=cuda:0
+EDGE_TTS_VOICE=zh-CN-XiaoxiaoNeural
 EMOTION_VOICE_ENABLED=true
 TTS_IDLE_STOP_SECONDS=600          # 闲置自动停 TTS 服务；0=不停
+# 切回 GPT-SoVITS 时：TTS_PROVIDER=gpt_sovits + GPT_SOVITS_URL / API_DIR / RUNTIME_PYTHON / MODEL_PTH / MODEL_CKPT
+# 桌宠大小：PET_SCALE=1.0（0.6–1.8；滚轮/菜单调整后记在 runtime/pet_window.json）
 
 # Agent（默认关闭）
 AGENT_ENABLED=false
@@ -101,7 +112,7 @@ AGENT_REQUIRE_APPROVAL=true
 ## 角色包与版权
 
 - `characters/<id>/character.json` 是唯一事实来源，说明见 `characters/README.md`。
-- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重等素材仅限个人学习使用，请勿公开传播或商用**；这些目录不进 git、不进分享包。
+- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重、RVC 训练模型（`characters/<id>/rvc/`、`RVC/`）等素材仅限个人学习使用，请勿公开传播或商用**；这些目录不进 git、不进分享包。
 - 模型下载：`python scripts/fetch_character_model.py --character sakiko`（拉取社区镜像的 341 祥子模型到 `characters/sakiko/live2d/`，仅个人使用）。
 
 ## 分享给朋友

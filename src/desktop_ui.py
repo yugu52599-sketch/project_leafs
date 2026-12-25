@@ -107,6 +107,19 @@ class _LocalStaticServer:
         self._server.serve_forever()
 
 
+
+class _ConsolePage(QWebEnginePage):
+    """Forward page warnings/errors to the console window (helps debugging)."""
+
+    def javaScriptConsoleMessage(self, level, message, line, source):  # noqa: N802
+        try:
+            if "InfoMessageLevel" in str(level):
+                return
+            print(f"[UI-JS] {message} ({Path(source).name}:{line})")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class _DragWebView(QWebEngineView):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -235,7 +248,7 @@ class _CharWindow(QWidget):
 
         self._web = _DragWebView(self)
         self._profile = QWebEngineProfile(self)
-        self._web.setPage(QWebEnginePage(self._profile, self._web))
+        self._web.setPage(_ConsolePage(self._profile, self._web))
         self._web.setStyleSheet("background: transparent;")
         self._web.page().setBackgroundColor(Qt.GlobalColor.transparent)
         self._web.setGeometry(0, 0, width, height)
@@ -251,6 +264,8 @@ class _CharWindow(QWidget):
         self._drag_handle.context_menu_callback = self._show_context_menu
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_context_menu)
+        # Loading before the window is shown gets dropped by QtWebEngine; defer to showEvent.
+        self._initial_defs = list(char_defs)
 
     def _on_click_char(self, pos) -> None:
         if not self.char_ids or self._on_menu_action is None:
@@ -258,7 +273,12 @@ class _CharWindow(QWidget):
         target = self._char_at(pos.x())
         self._on_menu_action("text_input", target)
 
-        self.load_chars(char_defs)
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        defs = getattr(self, "_initial_defs", None)
+        if defs is not None:
+            self._initial_defs = None
+            QTimer.singleShot(0, lambda d=defs: self.load_chars(d))
 
     def _char_at(self, x: float) -> str:
         n = max(1, len(self.char_ids))

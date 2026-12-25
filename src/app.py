@@ -9,7 +9,8 @@ import time
 
 import sounddevice as sd
 
-from src.config import load_settings
+from src.characters import active_packs, build_self_recognition, voice_keyword_map
+from src.config import load_character_settings, load_settings
 from src.llm_client import ChatClient
 from src.memory_manager import MemoryStore, generate_summary
 from src.personality import detect_voice_request, inject_mortis_instruction
@@ -134,7 +135,14 @@ def _history_text(messages: list[dict[str, str]]) -> str:
 
 
 def main() -> None:
-    settings = load_settings()
+    raw_settings = load_settings()
+    packs = active_packs(Path("characters"), raw_settings.active_characters)
+    if packs and packs[0].desktop:
+        settings = load_character_settings(raw_settings, packs[0])
+    else:
+        settings = raw_settings
+    voice_keywords = voice_keyword_map(packs)
+    self_recognition = build_self_recognition(packs)
     work_dir = Path("runtime")
     raw_reply_path = work_dir / "last_raw_reply.txt"
     ui_state_path = work_dir / "desktop_ui_state.json"
@@ -323,7 +331,7 @@ def main() -> None:
             awareness_text = awareness.inject_text(time.time()) if settings.screen_awareness_enabled else ""
 
             # ── voice state (keyword switch) ───────────────────
-            voice_request = detect_voice_request(user_text)
+            voice_request = detect_voice_request(user_text, voice_keywords)
             if voice_request == "mortis":
                 voice_state["current"] = "mortis"
                 print("[系统] 检测到 Mortis 触发词 → 已切换到 Mortis 语音。")
@@ -334,6 +342,7 @@ def main() -> None:
                 user_text,
                 awareness_text,
                 screen_attached=bool(image_data_url),
+                self_and_peers=self_recognition if image_data_url else "",
             )
             if voice_state["current"] == "mortis":
                 llm_input = inject_mortis_instruction(llm_input)

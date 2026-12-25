@@ -111,5 +111,17 @@ def build_self_recognition(chars: list[CharacterPack]) -> str:
     return "；".join(parts) + "。"
 
 
+def voice_keyword_map(packs: list[CharacterPack]) -> dict[str, list[str]]:
+    """Map voice id -> trigger keywords across active character packs."""
+    out: dict[str, list[str]] = {}
+    for pack in packs:
+        for voice in voice_configs(pack):
+            if voice.trigger_keywords:
+                out.setdefault(voice.id, []).extend(
+                    k for k in voice.trigger_keywords if k not in out.get(voice.id, [])
+                )
+    return out
+
+
 def memory_path(runtime_dir: Path, char_id: str) -> Path:
     return Path(runtime_dir) / "memories" / f"{char_id}.json"

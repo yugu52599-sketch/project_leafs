@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import os
@@ -110,6 +110,17 @@ def _resolve_preset_json_path(raw_path: str, project_root: Path) -> str:
     return ""
 
 
+def _find_in_characters(project_root: Path, file_name: str) -> str:
+    """Fallback for files moved into characters/<id>/ during migration."""
+    chars = project_root / "characters"
+    if not chars.is_dir():
+        return ""
+    for candidate in sorted(chars.glob(f"*/{file_name}")):
+        if candidate.is_file():
+            return str(candidate.resolve())
+    return ""
+
+
 def _resolve_role_card_path(raw_path: str, project_root: Path) -> str:
     if raw_path:
         role_path = Path(raw_path).expanduser()
@@ -117,6 +128,9 @@ def _resolve_role_card_path(raw_path: str, project_root: Path) -> str:
             role_path = (project_root / role_path).resolve()
         if role_path.is_file():
             return str(role_path)
+        fallback = _find_in_characters(project_root, role_path.name)
+        if fallback:
+            return fallback
         raise ValueError(f"ROLE_CARD_PATH 无效：{role_path}")
     # Empty value means "disabled": do not auto-load local role card files.
     return ""
@@ -131,6 +145,9 @@ def _resolve_optional_file_path(raw_path: str, project_root: Path, env_name: str
         file_path = (project_root / file_path).resolve()
     if file_path.is_file():
         return str(file_path)
+    fallback = _find_in_characters(project_root, file_path.name)
+    if fallback:
+        return fallback
     raise ValueError(f"{env_name} 无效：{file_path}")
 
 
@@ -333,6 +350,46 @@ def load_settings() -> Settings:
         agent_max_seconds=max(30, int(os.getenv("AGENT_MAX_SECONDS", "600"))),
         agent_require_approval=_to_bool(os.getenv("AGENT_REQUIRE_APPROVAL", "true")),
         agent_trigger_keywords=_to_list(os.getenv("AGENT_TRIGGER_KEYWORDS", "帮我,帮忙干"), ("帮我", "帮忙干")),
+    )
+
+
+def load_character_settings(settings: Settings, pack) -> Settings:
+    """Override the character-specific Settings fields from a CharacterPack."""
+    project_root = Path.cwd()
+    desktop = getattr(pack, "desktop", None) or {}
+
+    def _resolve(rel: str) -> str:
+        if not rel:
+            return ""
+        p = Path(rel)
+        if not p.is_absolute():
+            p = project_root / p
+        return str(p.resolve()) if p.is_file() else ""
+
+    role_card = _resolve(desktop.get("role_card_path", "")) or settings.role_card_path
+    world_book = _resolve(desktop.get("world_book_path", ""))
+    preset_raw = desktop.get("preset_json_path", "")
+    preset = _resolve(preset_raw)
+    if preset_raw and not preset:
+        fallback = project_root / "魔改预设.json"
+        if fallback.is_file():
+            preset = str(fallback.resolve())
+    default_prompt = os.getenv("SYSTEM_PROMPT", "你是一个简洁、可靠的中文语音助手。").strip()
+    system_prompt = _compose_system_prompt(
+        default_prompt,
+        _load_role_card_text(role_card),
+        preset,
+        _load_world_book_text(world_book),
+    )
+    l2d_rel = (desktop.get("live2d") or {}).get("model_path") or ""
+    l2d = _resolve(l2d_rel) or settings.l2d_model_path
+    return replace(
+        settings,
+        role_card_path=role_card,
+        world_book_path=world_book,
+        preset_json_path=preset,
+        system_prompt=system_prompt,
+        l2d_model_path=l2d,
     )
 
 

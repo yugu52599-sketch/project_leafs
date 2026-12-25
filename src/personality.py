@@ -34,17 +34,24 @@ MUTSUMI_KEYWORDS = [
 ]
 
 
-def detect_voice_request(user_text: str) -> str | None:
+def detect_voice_request(
+    user_text: str, keywords_by_voice: dict[str, list[str]] | None = None
+) -> str | None:
     """Check if user input requests a specific personality voice.
-    Returns 'mortis', 'mutsumi', or None (keep current).
+
+    Returns the voice id ('mortis', 'mutsumi', ...) or None (keep current).
+    Without *keywords_by_voice* the legacy hard-coded tables are used.
     """
     lower = user_text.lower()
-    for kw in MORTIS_KEYWORDS:
-        if kw in lower:
-            return "mortis"
-    for kw in MUTSUMI_KEYWORDS:
-        if kw in lower:
-            return "mutsumi"
+    if keywords_by_voice is None:
+        keywords_by_voice = {"mortis": MORTIS_KEYWORDS, "mutsumi": MUTSUMI_KEYWORDS}
+    order = ["mortis", "mutsumi"] + [
+        k for k in keywords_by_voice if k not in ("mortis", "mutsumi")
+    ]
+    for voice_id in order:
+        for kw in keywords_by_voice.get(voice_id) or []:
+            if kw and kw.lower() in lower:
+                return voice_id
     return None
 
 

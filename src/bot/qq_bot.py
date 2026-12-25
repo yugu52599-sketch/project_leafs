@@ -93,8 +93,8 @@ async def run_bot() -> None:
     settings = load_settings()
     bot_settings = load_bot_settings()
 
-    # ── Persona manager ───────────────────────────────────────
-    persona_dir = Path(__file__).resolve().parent / "personas"
+    # ── Persona manager (character packs under characters/) ───
+    persona_dir = Path(__file__).resolve().parents[2] / "characters"
     persona_manager = PersonaManager(persona_dir)
 
     # Determine initial persona: env var > manifest active > None

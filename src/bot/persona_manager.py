@@ -1,7 +1,7 @@
-"""Persona manager — multi-persona support for the QQ bot.
+"""Persona manager — loads bot personas from character packs (characters/<id>/character.json).
 
-Loads persona definitions from ``personas/``, tracks the active persona,
-builds system prompts, and handles hot-switching at runtime.
+Each pack may define a ``bot`` section; its fields map 1:1 onto :class:`PersonaDef`.
+The active persona id is persisted in ``<characters_dir>/manifest.json`` (key ``active``).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class PersonaDef:
-    """A single persona preset."""
+    """A single persona preset (built from a character pack's bot section)."""
 
     persona_id: str
     name: str
@@ -83,10 +83,7 @@ def _load_context_text(file_path: str) -> str:
 
 
 def _load_preset_prompts(file_path: str) -> str:
-    """Load enabled system prompts from a SillyTavern-style preset JSON.
-
-    Returns concatenated prompt text, or empty string on failure.
-    """
+    """Load enabled system prompts from a SillyTavern-style preset JSON."""
     if not file_path:
         return ""
     path = Path(file_path)
@@ -125,7 +122,6 @@ def _js_regex_to_python(js_pattern: str) -> tuple[str, int] | None:
     """Convert a JavaScript regex literal like ``/pattern/flags`` to (pattern, re_flags)."""
     if not js_pattern or not js_pattern.startswith("/"):
         return None
-    # Find the last / that isn't escaped
     last_slash = -1
     i = len(js_pattern) - 1
     while i > 0:
@@ -153,10 +149,7 @@ def _js_replace_to_python(js_replace: str) -> str:
 
 
 def _load_regex_rules(file_path: str) -> list[tuple[str, str, int]]:
-    """Load enabled regex rules from a SillyTavern regex profile JSON.
-
-    Returns a list of (pattern, replacement, flags) tuples.
-    """
+    """Load enabled regex rules from a SillyTavern regex profile JSON."""
     if not file_path:
         return []
     path = Path(file_path)
@@ -170,7 +163,6 @@ def _load_regex_rules(file_path: str) -> list[tuple[str, str, int]]:
     except (json.JSONDecodeError, OSError):
         return []
 
-    # The profile wraps rules under a named key
     rules: list[tuple[str, str, int]] = []
     for group in payload.values():
         if not isinstance(group, dict):
@@ -199,14 +191,14 @@ def _load_regex_rules(file_path: str) -> list[tuple[str, str, int]]:
 
 
 class PersonaManager:
-    """Loads, tracks, and switches between bot personas."""
+    """Loads, tracks, and switches between bot personas (from character packs)."""
 
     def __init__(self, personas_dir: Path) -> None:
-        self._dir = personas_dir
+        # ``personas_dir`` is the characters directory (characters/<id>/character.json)
+        self._dir = Path(personas_dir)
         self._manifest_path = self._dir / "manifest.json"
         self._active_id: str = ""
         self._personas: dict[str, PersonaDef] = {}
-        # Wired after construction
         self._chat: ChatClient | None = None
         self._memory_store: MemoryStore | None = None
         self._base_system_prompt: str = ""
@@ -219,7 +211,6 @@ class PersonaManager:
         memory_store: MemoryStore,
         base_system_prompt: str = "",
     ) -> None:
-        """Connect to live bot components after construction."""
         self._chat = chat
         self._memory_store = memory_store
         self._base_system_prompt = base_system_prompt
@@ -227,75 +218,55 @@ class PersonaManager:
     # ── loading ───────────────────────────────────────────
 
     def load(self) -> str:
-        """Load manifest and all persona definitions.
-
-        Returns the persona ID that should be active (from manifest).
-        """
-        if not self._manifest_path.exists():
-            print("[人设] manifest.json 未找到，人设系统未激活。")
-            return ""
-
-        try:
-            manifest = json.loads(self._manifest_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as exc:
-            print(f"[人设] manifest.json 解析失败: {exc}")
-            return ""
-
+        """Load persona definitions from character packs and return the active id."""
         self._personas.clear()
-        for entry in manifest.get("personas", []):
-            if not isinstance(entry, dict):
-                continue
-            pid = entry.get("id", "")
-            if not pid:
-                continue
-            file_name = entry.get("file", f"{pid}.json")
-            persona = self._load_persona_file(file_name)
-            if persona is None:
-                continue
-            # Allow manifest to override name/description
-            if entry.get("name"):
-                persona.name = entry["name"]
-            if entry.get("description"):
-                persona.description = entry["description"]
-            self._personas[pid] = persona
+        if self._dir.is_dir():
+            for char_json in sorted(self._dir.glob("*/character.json")):
+                try:
+                    data = json.loads(char_json.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    print(f"[人设] 跳过无效角色包 {char_json}: {exc}")
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                bot = data.get("bot")
+                if not isinstance(bot, dict):
+                    continue
+                cid = str(data.get("id") or char_json.parent.name)
+                self._personas[cid] = PersonaDef(
+                    persona_id=cid,
+                    name=str(data.get("name") or cid),
+                    description=str(data.get("description") or ""),
+                    role_card_path=str(bot.get("role_card_path") or ""),
+                    world_book_path=str(bot.get("world_book_path") or ""),
+                    preset_json_path=str(bot.get("preset_json_path") or ""),
+                    reply_regex_path=str(bot.get("reply_regex_path") or ""),
+                    base_prompt=str(bot.get("base_prompt") or ""),
+                    trigger_keywords=[str(k) for k in (bot.get("trigger_keywords") or [])],
+                    switch_notice=str(bot.get("switch_notice") or ""),
+                    supports_mortis_voice=bool(bot.get("supports_mortis_voice", True)),
+                    force_voice=bot.get("force_voice") or None,
+                    reply_mode=str(bot.get("reply_mode") or "dialogue"),
+                )
 
-        self._active_id = manifest.get("active", "")
-        if self._active_id not in self._personas and self._personas:
-            self._active_id = next(iter(self._personas))
+        active = ""
+        if self._manifest_path.exists():
+            try:
+                manifest = json.loads(self._manifest_path.read_text(encoding="utf-8"))
+                active = str(manifest.get("active") or "")
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"[人设] manifest.json 解析失败: {exc}")
 
+        if not self._personas:
+            print("[人设] 未找到含 bot 段的角色包，人设系统未激活。")
+            self._active_id = ""
+            return self._active_id
+
+        self._active_id = active if active in self._personas else next(iter(self._personas))
         print(f"[人设] 已加载 {len(self._personas)} 个人设: "
               f"{', '.join(p.display_name for p in self._personas.values())}")
         print(f"[人设] 当前激活: {self.active_name}")
-
         return self._active_id
-
-    def _load_persona_file(self, file_name: str) -> PersonaDef | None:
-        file_path = self._dir / file_name
-        if not file_path.is_file():
-            print(f"[人设] 文件不存在: {file_path}")
-            return None
-
-        try:
-            data = json.loads(file_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as exc:
-            print(f"[人设] {file_name} 解析失败: {exc}")
-            return None
-
-        return PersonaDef(
-            persona_id=data.get("id", file_name.rsplit(".", 1)[0]),
-            name=data.get("name", ""),
-            description=data.get("description", ""),
-            role_card_path=data.get("role_card_path", ""),
-            world_book_path=data.get("world_book_path", ""),
-            preset_json_path=data.get("preset_json_path", ""),
-            reply_regex_path=data.get("reply_regex_path", ""),
-            base_prompt=data.get("base_prompt", ""),
-            trigger_keywords=data.get("trigger_keywords", []),
-            switch_notice=data.get("switch_notice", ""),
-            supports_mortis_voice=data.get("supports_mortis_voice", True),
-            force_voice=data.get("force_voice") or None,
-            reply_mode=data.get("reply_mode", "dialogue"),
-        )
 
     # ── query ─────────────────────────────────────────────
 
@@ -331,7 +302,6 @@ class PersonaManager:
         self._active_id = persona_id
         self._save_manifest()
 
-        # Rebuild and apply system prompt
         if self._chat is not None:
             new_prompt = self._build_system_prompt()
             self._chat._system_prompt = new_prompt
@@ -340,9 +310,7 @@ class PersonaManager:
         return True
 
     def rebuild(self) -> str:
-        """Rebuild system prompt from current persona + memory.
-        Returns the composed prompt string.
-        """
+        """Rebuild system prompt from current persona + memory."""
         prompt = self._build_system_prompt()
         if self._chat is not None:
             self._chat._system_prompt = prompt
@@ -354,8 +322,7 @@ class PersonaManager:
         """Compose the full system prompt for the active persona.
 
         Priority: role card > preset > world book > base_prompt.
-        Conversation memory is injected per group at call time (see
-        ``message_handler._system_prompt_for_group``), not baked in here.
+        Conversation memory is injected per group at call time.
         """
         persona = self.active_persona
         if persona is None:
@@ -363,12 +330,10 @@ class PersonaManager:
 
         parts: list[str] = []
 
-        # Base prompt (lowest priority)
         base = persona.base_prompt or self._base_system_prompt
         if base:
             parts.append(base)
 
-        # World book (supplementary)
         if persona.world_book_path:
             world_text = _load_context_text(persona.world_book_path)
             if world_text:
@@ -379,7 +344,6 @@ class PersonaManager:
                     f"\n\n{world_text}"
                 )
 
-        # Preset JSON (SillyTavern-style prompt collection)
         if persona.preset_json_path:
             preset_text = _load_preset_prompts(persona.preset_json_path)
             if preset_text:
@@ -390,7 +354,6 @@ class PersonaManager:
                     f"\n\n{preset_text}"
                 )
 
-        # Role card (highest priority — added last so it dominates)
         if persona.role_card_path:
             role_text = _load_context_text(persona.role_card_path)
             if role_text:
@@ -405,7 +368,6 @@ class PersonaManager:
     # ── reply cleaning (per-persona regex profile) ─────────
 
     def clean_reply(self, raw_text: str) -> str:
-        """Apply persona-specific regex cleaning to an LLM reply."""
         persona = self.active_persona
         if persona is None or not persona.reply_regex_path:
             return raw_text
@@ -419,20 +381,16 @@ class PersonaManager:
             try:
                 text = re.sub(pattern, replacement, text, flags=flags)
             except re.error:
-                pass  # skip broken patterns
+                pass
         return text.strip()
 
     # ── manifest persistence ──────────────────────────────
 
     def _save_manifest(self) -> None:
-        """Write active persona back to manifest.json."""
         try:
+            manifest = {}
             if self._manifest_path.exists():
-                manifest = json.loads(
-                    self._manifest_path.read_text(encoding="utf-8")
-                )
-            else:
-                manifest = {}
+                manifest = json.loads(self._manifest_path.read_text(encoding="utf-8"))
             manifest["active"] = self._active_id
             self._manifest_path.write_text(
                 json.dumps(manifest, ensure_ascii=False, indent=2),
@@ -444,12 +402,8 @@ class PersonaManager:
     # ── external command watching (for launcher hot-switch) ──
 
     async def watch_commands(self, interval: float = 2.0) -> None:
-        """Poll ``runtime/bot_commands.jsonl`` for external switch commands.
-
-        Runs as a background task alongside the WebSocket and processor loops.
-        """
+        """Poll ``runtime/bot_commands.jsonl`` for external switch commands."""
         cmd_file = Path("runtime/bot_commands.jsonl")
-        # Flush stale commands from previous sessions
         cmd_file.parent.mkdir(parents=True, exist_ok=True)
         cmd_file.write_text("", encoding="utf-8")
         last_size = 0
@@ -464,7 +418,6 @@ class PersonaManager:
                 if current_size <= last_size:
                     continue
 
-                # Read new lines only
                 with cmd_file.open("r", encoding="utf-8") as f:
                     f.seek(last_size)
                     for line in f:

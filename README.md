@@ -33,9 +33,8 @@ pip install -r requirements.txt
 
 # 2. 配置（复制模板后填写，或用图形化启动器）
 copy .env.example .env
-python -m src.launcher      # 图形化配置：供应商 / 角色 / 语音 / 大脑 / Agent 等
-python -m src.app           # 启动桌面版（或双击 start.bat / launch.bat）
-python run_bot.py           # 可选：启动 QQ Bot（需先开 NapCatQQ）
+python -m src.launcher      # 图形化配置与启动（或直接双击根目录唯一的 launch.bat）
+# 在启动器里点「启动桌面版」启动主程序；「保存并启动 QQ Bot」启动 QQ Bot（需先开 NapCatQQ）
 ```
 
 最低配置：在 `.env` 或启动器「大脑 → 供应商」里填你的 API（如 DeepSeek：`https://api.deepseek.com`、模型 `deepseek-flash`）。

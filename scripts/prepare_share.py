@@ -35,11 +35,8 @@ WHITELIST_DIRS = ("src", "ui", "scripts", "characters", "presets", "tests")
 WHITELIST_FILES = (
     "requirements.txt",
     ".env.example",
-    "start.bat",
-    "start.ps1",
     "launch.bat",
     "run_bot.py",
-    "run_bot.bat",
     "world_book_template.json",
     "world_book_ave_mujica_2025.json",
 )
@@ -107,7 +104,7 @@ def main() -> int:
     archive = shutil.make_archive(str(zip_base), "zip", root_dir=str(out_dir.parent), base_dir=out_dir.name)
     print(f"已生成分享包：{out_dir}（{len(copied)} 个文件）")
     print(f"压缩包：{archive}")
-    print("提醒：分享包不含 .env / runtime / 模型 / 语音权重；对方首次运行 start.bat 后在启动器里填 API。")
+    print("提醒：分享包不含 .env / runtime / 模型 / 语音权重；对方双击 launch.bat 打开启动器，填好 API 后在启动器里点「启动桌面版」。")
     return 0
 
 

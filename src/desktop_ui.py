@@ -57,15 +57,14 @@ def webview_chromium_flags() -> str:
 def _ensure_ui_libs(ui_dir: Path) -> None:
     libs_dir = ui_dir / "libs"
     libs_dir.mkdir(parents=True, exist_ok=True)
-    # Naming note: live2d.min.js is actually pixi-live2d-display's index bundle,
-    # live2d.runtime.min.js is the upstream Cubism 2 core (classic live2d.min.js),
-    # cubism4.min.js + live2dcubismcore.min.js add Cubism 3/4 (.moc3) support.
+    # Naming note: live2d.min.js is actually pixi-live2d-display's index bundle
+    # (all-in-one for Cubism 2 & 3/4). live2d.runtime.min.js is the Cubism 2 core
+    # (classic live2d.min.js upstream); live2dcubismcore.min.js is the Cubism 4 core.
+    # Per official docs, load the cores + index bundle only — NOT cubism2/cubism4 bundles.
     targets = {
         "pixi.min.js": "https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js",
         "live2d.runtime.min.js": "https://cdn.jsdelivr.net/gh/stevenjoezhang/live2d-widget@latest/live2d.min.js",
-        "cubism2.min.js": "https://cdn.jsdelivr.net/npm/pixi-live2d-display/dist/cubism2.min.js",
         "live2d.min.js": "https://cdn.jsdelivr.net/npm/pixi-live2d-display/dist/index.min.js",
-        "cubism4.min.js": "https://cdn.jsdelivr.net/npm/pixi-live2d-display/dist/cubism4.min.js",
         "live2dcubismcore.min.js": "https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js",
     }
     for filename, url in targets.items():

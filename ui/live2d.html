@@ -32,13 +32,12 @@
   <div id="stage"></div>
 
   <script src="./libs/pixi.min.js"></script>
-  <!-- libs/live2d.min.js is the pixi-live2d-display index bundle -->
-  <script src="./libs/live2d.min.js"></script>
-  <!-- libs/live2d.runtime.min.js is the Cubism 2 core (live2d.min.js upstream) -->
+  <!-- Runtime cores first: Cubism 2 core (live2d.runtime.min.js) + Cubism 4 core -->
   <script src="./libs/live2d.runtime.min.js"></script>
-  <script src="./libs/cubism2.min.js"></script>
   <script src="./libs/live2dcubismcore.min.js"></script>
-  <script src="./libs/cubism4.min.js"></script>
+  <!-- All-in-one bundle: pixi-live2d-display index.min.js (supports Cubism 2 & 3/4).
+       Do NOT also load the standalone cubism2.min.js / cubism4.min.js bundles. -->
+  <script src="./libs/live2d.min.js"></script>
   <script>
     (function () {
       var CHARS = {};

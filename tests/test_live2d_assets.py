@@ -12,24 +12,31 @@ class Live2DAssetsTests(unittest.TestCase):
             "pixi.min.js",
             "live2d.min.js",
             "live2d.runtime.min.js",
-            "cubism2.min.js",
-            "cubism4.min.js",
             "live2dcubismcore.min.js",
         ):
             path = LIBS / name
             self.assertTrue(path.is_file(), name)
             self.assertGreater(path.stat().st_size, 2048, name)
+        # standalone Cubism 2 / 4 bundles must not coexist with the index bundle
+        self.assertFalse((LIBS / "cubism2.min.js").exists())
+        self.assertFalse((LIBS / "cubism4.min.js").exists())
 
     def test_html_references_libs(self):
         for name in (
             "pixi.min.js",
             "live2d.min.js",
             "live2d.runtime.min.js",
-            "cubism2.min.js",
-            "cubism4.min.js",
             "live2dcubismcore.min.js",
         ):
-            self.assertIn(name, HTML)
+            self.assertIn(f'./libs/{name}', HTML)
+        # official docs: do not load the standalone cubism2/cubism4 bundles with index
+        self.assertNotIn('src="./libs/cubism2.min.js"', HTML)
+        self.assertNotIn('src="./libs/cubism4.min.js"', HTML)
+
+    def test_runtime_cores_load_before_index_bundle(self):
+        # cores must be defined before pixi-live2d-display index bundle runs
+        self.assertLess(HTML.index('./libs/live2d.runtime.min.js'), HTML.index('./libs/live2d.min.js'))
+        self.assertLess(HTML.index('./libs/live2dcubismcore.min.js'), HTML.index('./libs/live2d.min.js'))
 
     def test_html_exposes_js_api(self):
         for api in (

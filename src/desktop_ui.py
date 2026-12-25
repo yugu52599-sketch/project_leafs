@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QPushButton,
     QVBoxLayout,
@@ -188,9 +187,13 @@ class _LeafBridge(QObject):
     def dragEnd(self) -> None:  # noqa: N802
         self._win.drag_end()
 
-    @Slot(str)
-    def charClick(self, char_id: str) -> None:  # noqa: N802
-        self._win.on_char_click(char_id)
+    @Slot(str, str)
+    def submitText(self, char_id: str, text: str) -> None:  # noqa: N802
+        self._win.on_text_submitted(char_id, text)
+
+    @Slot()
+    def activate(self) -> None:
+        self._win.activate_pet_window()
 
     @Slot(str, str)
     def action(self, char_id: str, action: str) -> None:
@@ -262,7 +265,7 @@ class _CharWindow(QWidget):
         static_server: _LocalStaticServer,
         menu_state_provider=None,
         on_menu_action=None,
-        on_char_click=None,
+        on_submit_text=None,
         on_zoom=None,
         on_drag_end=None,
         on_page_loaded=None,
@@ -273,7 +276,7 @@ class _CharWindow(QWidget):
         self.char_ids = [d["id"] for d in char_defs]
         self._menu_state_provider = menu_state_provider
         self._on_menu_action = on_menu_action
-        self._on_char_click = on_char_click
+        self._on_submit_text = on_submit_text
         self._on_zoom = on_zoom
         self._on_drag_end = on_drag_end
         self._on_page_loaded = on_page_loaded
@@ -333,9 +336,9 @@ class _CharWindow(QWidget):
         if self._on_drag_end is not None:
             self._on_drag_end()
 
-    def on_char_click(self, char_id: str) -> None:
-        if self._on_char_click is not None:
-            self._on_char_click(char_id)
+    def on_text_submitted(self, char_id: str, text: str) -> None:
+        if self._on_submit_text is not None:
+            self._on_submit_text(char_id, text)
 
     def on_bridge_action(self, char_id: str, action: str) -> None:
         if self._on_menu_action is not None:
@@ -347,6 +350,12 @@ class _CharWindow(QWidget):
     def on_zoom_requested(self, direction: int) -> None:
         if self._on_zoom is not None:
             self._on_zoom(direction)
+
+    def activate_pet_window(self) -> None:
+        """Give the pet window keyboard focus so the in-page input receives typing."""
+        self.raise_()
+        self.activateWindow()
+        self._web.setFocus()
 
     def on_hit_rects(self, rects_json: str) -> None:
         rects = parse_hit_rects(rects_json)
@@ -438,84 +447,6 @@ class _CharWindow(QWidget):
     def run_js(self, script: str) -> None:
         if self._page_loaded:
             self._web.page().runJavaScript(script)
-
-
-class _InputBar(QWidget):
-    """On-demand input bar (underline style) shown only when the user wants to type."""
-
-    def __init__(self, on_submit, on_interrupt) -> None:
-        super().__init__()
-        self._on_submit = on_submit
-        self._on_interrupt = on_interrupt
-        self._stop_mode = False
-        self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        c = ui_theme.COLORS
-        self.setStyleSheet(
-            f"QWidget {{ background: {c['paper_raised']}; border: 1px solid {c['border']}; border-radius: 6px; }}"
-            f"QLineEdit {{ background: transparent; border: none; border-bottom: 1px solid {c['muted']};"
-            f" border-radius: 0; padding: 4px 2px; color: {c['ink']}; font-size: 13px; }}"
-            f"QPushButton {{ background: transparent; border: none; color: {c['ink']}; padding: 4px 8px; }}"
-            f"QPushButton:hover {{ color: {c['accent']}; }}"
-        )
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 6, 6, 6)
-        layout.setSpacing(6)
-        self._line = QLineEdit()
-        self._line.setPlaceholderText("说点什么…")
-        self._line.returnPressed.connect(self._submit)
-        self._line.installEventFilter(self)
-        layout.addWidget(self._line, 1)
-        self._btn = QPushButton("发送 →")
-        self._btn.clicked.connect(self._click)
-        layout.addWidget(self._btn)
-        self.resize(330, 42)
-
-    def eventFilter(self, obj, event):  # noqa: N802
-        if obj is self._line and event.type() == event.Type.KeyPress:
-            if event.key() == Qt.Key.Key_Escape:
-                self.hide()
-                return True
-        return super().eventFilter(obj, event)
-
-    def focusOutEvent(self, event) -> None:  # noqa: N802
-        super().focusOutEvent(event)
-        if not self.isActiveWindow():
-            self.hide()
-
-    def set_stop_mode(self, stop_mode: bool) -> None:
-        self._stop_mode = stop_mode
-        self._btn.setText("停止" if stop_mode else "发送 →")
-
-    def set_placeholder(self, text: str) -> None:
-        self._line.setPlaceholderText(text or "说点什么…")
-
-    def show_for(self, cx: int, cy: int) -> None:
-        self.move(int(cx - self.width() / 2), int(cy))
-        self.show()
-        self.raise_()
-        self.activateWindow()
-        self._line.setFocus()
-
-    def _submit(self) -> None:
-        text = self._line.text().strip()
-        if not text:
-            self.hide()
-            return
-        self._line.clear()
-        self.hide()
-        self._on_submit(text)
-
-    def _click(self) -> None:
-        if self._stop_mode:
-            self.hide()
-            self._on_interrupt()
-        else:
-            self._submit()
 
 
 class _ApprovalBar(QWidget):
@@ -622,7 +553,6 @@ class DesktopController(QObject):
         self._last_timestamp = -1
         self._last_state: dict[str, dict] = {}
         self._cmd_read_pos = 0
-        self._input_bar = _InputBar(self._submit_text, self._request_interrupt)
         self._approval_bar = _ApprovalBar(self._answer_approval)
         self._approval_seen_id = ""
 
@@ -729,7 +659,7 @@ class DesktopController(QObject):
                 self._static_server,
                 menu_state_provider=self._menu_state,
                 on_menu_action=self._handle_action,
-                on_char_click=self._on_char_click,
+                on_submit_text=self._on_text_submitted,
                 on_zoom=self._handle_zoom,
                 on_drag_end=self._schedule_save,
                 on_page_loaded=self._replay_window,
@@ -737,7 +667,6 @@ class DesktopController(QObject):
             self._windows[key] = win
             self._click_watchers[key] = _ClickThroughWatcher(
                 win,
-                input_open_fn=lambda: self._input_bar.isVisible(),
                 enabled=self._click_through_enabled,
             )
             win.show()
@@ -760,20 +689,16 @@ class DesktopController(QObject):
         self._scale = new_scale
         self._schedule_save()
 
-    def _on_char_click(self, cid: str) -> None:
-        status = str((self._last_state.get(cid) or {}).get("status", "idle"))
-        self._input_bar.set_stop_mode(status in ("thinking", "speaking", "working"))
-        name = str((self._char_defs.get(cid) or {}).get("name", "")) or cid
-        self._input_bar.set_placeholder(f"对 {name} 说…")
+    def _on_text_submitted(self, cid: str, text: str) -> None:
+        text = str(text or "").strip()
+        if text:
+            self._submit_text(text)
+
+    def _focus_input(self, cid: str) -> None:
         for key in self._window_keys_for(cid):
-            win = self._windows[key]
-            try:
-                idx = win.char_ids.index(cid)
-            except ValueError:
-                idx = 0
-            n = max(1, len(win.char_ids))
-            cx = win.x() + int(win.width() * (idx + 0.5) / n)
-            self._input_bar.show_for(cx, win.y() + win.height() - 54)
+            self._windows[key].run_js(
+                f"window.focusLive2DInput({json.dumps(cid, ensure_ascii=False)});"
+            )
             break
 
     # ── state sync ───────────────────────────────────────────
@@ -789,9 +714,6 @@ class DesktopController(QObject):
 
     def _submit_text(self, text: str) -> None:
         self._append_command({"type": "text", "text": text})
-
-    def _request_interrupt(self) -> None:
-        self._append_command({"type": "interrupt"})
 
     def _menu_state(self, target: str) -> dict:
         chars = {}
@@ -831,7 +753,7 @@ class DesktopController(QObject):
         elif action == "quit":
             self._append_command({"type": "quit"})
         elif action == "text_input":
-            self._on_char_click(target)
+            self._focus_input(target)
 
     def _window_keys_for(self, char_id: str) -> list[str]:
         return [key for key, win in self._windows.items() if char_id in win.char_ids]

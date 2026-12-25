@@ -1,3 +1,4 @@
+import json
 import shutil
 import tempfile
 import unittest
@@ -28,22 +29,6 @@ class FakeWindow:
         return self._h
 
 
-class FakeInputBar:
-    def __init__(self):
-        self.placeholder = None
-        self.shown_at = None
-        self.stop_mode = None
-
-    def set_stop_mode(self, mode):
-        self.stop_mode = mode
-
-    def set_placeholder(self, text):
-        self.placeholder = text
-
-    def show_for(self, cx, cy):
-        self.shown_at = (cx, cy)
-
-
 class ControllerBubbleTests(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
@@ -61,7 +46,6 @@ class ControllerBubbleTests(unittest.TestCase):
         c._detached = set()
         c._command_path = self.dir / "commands.jsonl"
         c._cmd_read_pos = 0
-        c._input_bar = FakeInputBar()
         c._max_detached = 0
         self.c = c
 
@@ -147,20 +131,19 @@ class ControllerBubbleTests(unittest.TestCase):
         self.c._apply_window_commands()
         self.assertEqual(self.win.scripts, [])
 
-    def test_char_click_anchors_input_to_slot(self):
-        self.c._on_char_click("sakiko")
-        self.assertEqual(self.c._input_bar.placeholder, "对 丰川祥子 说…")
-        # slot 2 of 2 in a 680px window at x=100 → cx = 100 + 680*1.5/2 = 610; cy = 50 + 500 - 54 = 496
-        self.assertEqual(self.c._input_bar.shown_at, (610, 496))
-        self.assertEqual(self.c._input_bar.stop_mode, False)
+    def test_text_input_action_focuses_page_input(self):
+        self.c._handle_action("text_input", "sakiko")
+        self.assertIn('window.focusLive2DInput("sakiko");', "\n".join(self.win.scripts))
 
-    def test_char_click_text_input_action_reuses_slot_anchor(self):
-        self.c._last_state = {"mutsumi": {"status": "speaking"}}
-        self.c._handle_action("text_input", "mutsumi")
-        self.assertEqual(self.c._input_bar.placeholder, "对 若叶睦 说…")
-        self.assertEqual(self.c._input_bar.stop_mode, True)
-        # slot 1 of 2 → cx = 100 + 680*0.5/2 = 270; cy = 496
-        self.assertEqual(self.c._input_bar.shown_at, (270, 496))
+    def test_submit_text_bridge_appends_text_command(self):
+        self.c._on_text_submitted("mutsumi", "  晚上好。 ")
+        lines = self.c._command_path.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 1)
+        cmd = json.loads(lines[0])
+        self.assertEqual(cmd["type"], "text")
+        self.assertEqual(cmd["text"], "晚上好。")
+        self.c._on_text_submitted("mutsumi", "   ")
+        self.assertEqual(len(self.c._command_path.read_text(encoding="utf-8").splitlines()), 1)
 
     def test_replay_window_resends_full_state(self):
         self.c._last_state = {

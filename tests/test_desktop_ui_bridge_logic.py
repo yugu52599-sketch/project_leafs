@@ -18,8 +18,11 @@ class BridgeDelegationTests(unittest.TestCase):
             def drag_end(self):
                 calls.append(("drag_end",))
 
-            def on_char_click(self, cid):
-                calls.append(("on_char_click", cid))
+            def on_text_submitted(self, cid, text):
+                calls.append(("on_text_submitted", cid, text))
+
+            def activate_pet_window(self):
+                calls.append(("activate_pet_window",))
 
             def on_bridge_action(self, cid, act):
                 calls.append(("on_bridge_action", cid, act))
@@ -37,7 +40,8 @@ class BridgeDelegationTests(unittest.TestCase):
         b.dragStart("a")
         b.dragBy(1.5, -2.0)
         b.dragEnd()
-        b.charClick("a")
+        b.submitText("a", "晚上好。")
+        b.activate()
         b.action("a", "text_input")
         b.menu("a")
         b.zoom("a", 1)
@@ -48,7 +52,8 @@ class BridgeDelegationTests(unittest.TestCase):
                 ("drag_start", "a"),
                 ("drag_by", 1.5, -2.0),
                 ("drag_end",),
-                ("on_char_click", "a"),
+                ("on_text_submitted", "a", "晚上好。"),
+                ("activate_pet_window",),
                 ("on_bridge_action", "a", "text_input"),
                 ("on_menu_requested", "a"),
                 ("on_zoom_requested", 1),

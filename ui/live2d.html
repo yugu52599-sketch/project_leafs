@@ -15,8 +15,10 @@
       color: #2B2A26; opacity: .78; letter-spacing: 1px;
       padding-bottom: 2px; border-bottom: 1px solid transparent;
       pointer-events: none; white-space: nowrap;
+      transition: opacity .15s ease;
     }
     .slot-name.speaking { border-bottom-color: var(--accent, #5F7355); opacity: 1; }
+    .slot.typing .slot-name { opacity: 0; }
     .slot-status {
       position: absolute; top: 12px; right: 14px;
       font: 13px "Songti SC", "Noto Serif SC", "SimSun", serif;
@@ -76,6 +78,47 @@
     .pill button:hover, .pill button.active { background: #EDE7D7; color: var(--accent); }
     .pill button:disabled { opacity: .35; cursor: default; background: transparent; color: #5b584e; }
     .pill button svg { width: 16px; height: 16px; display: block; }
+    /* custom tooltip (readable paper style; points inward so the slot never clips it) */
+    .pill .tip {
+      position: absolute; top: 50%; right: calc(100% + 10px); transform: translateY(-50%);
+      white-space: nowrap; padding: 3px 8px; border-radius: 5px;
+      background: #FBF9F2; border: 1px solid #DAD3C2; box-shadow: 0 2px 8px rgba(50,44,30,.14);
+      font: 11px "Microsoft YaHei UI", "Segoe UI", sans-serif; color: #2B2A26; letter-spacing: .3px;
+      opacity: 0; pointer-events: none; transition: opacity .12s ease;
+    }
+    .pill.left .tip { right: auto; left: calc(100% + 10px); }
+    .pill button:hover .tip { opacity: 1; }
+
+    /* ── 悬停输入框（白色，从角色下方滑出） ───── */
+    .inputbox {
+      position: absolute; left: 50%; bottom: 12px; z-index: 9;
+      box-sizing: border-box;
+      width: min(300px, calc(100% - 24px));
+      display: flex; align-items: center; gap: 4px;
+      padding: 3px 4px 3px 12px;
+      background: #FFFFFF; border: 1px solid #DAD3C2; border-radius: 9px;
+      box-shadow: 0 6px 18px rgba(50,44,30,.16);
+      opacity: 0; visibility: hidden; pointer-events: none;
+      transform: translate(-50%, calc(100% + 20px));
+      transition: transform .22s cubic-bezier(.2,.7,.3,1), opacity .16s ease, visibility 0s linear .22s;
+    }
+    .inputbox.show {
+      opacity: 1; visibility: visible; pointer-events: auto;
+      transform: translate(-50%, 0);
+      transition: transform .22s cubic-bezier(.2,.7,.3,1), opacity .14s ease, visibility 0s;
+    }
+    .inputbox input {
+      flex: 1; min-width: 0; height: 30px; background: transparent; border: none; outline: none;
+      padding: 0 2px; color: #2B2A26; caret-color: #2B2A26;
+      font: 13px "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    }
+    .inputbox input::placeholder { color: #A9A595; }
+    .inputbox button {
+      flex: none; height: 28px; padding: 0 8px; border: none; border-radius: 6px;
+      background: transparent; color: #2B2A26; cursor: pointer;
+      font: 13px "Microsoft YaHei UI", "Segoe UI", sans-serif; white-space: nowrap;
+    }
+    .inputbox button:hover { background: #EDE7D7; color: var(--accent); }
   </style>
 </head>
 <body>
@@ -122,6 +165,12 @@
       var hoverChar = null, hoverPill = null, pillShown = null;
       var pillShowTimer = 0, pillHideTimer = 0;
       var pillSuppressed = false;   // after clicking a pill button, don't re-show until the pointer leaves the char
+      var inputShown = null;        // id whose input box is visible
+      var inputHovered = null;      // id whose input box is under the pointer
+      var inputFocused = null;      // id whose input is focused
+      var inputSuppressed = null;   // id: don't re-show on hover until the pointer leaves the char
+      var inputShowTimer = 0, inputHideTimer = 0;
+      var DRAFT = {};               // id -> unsent draft text, kept when the input is canceled
       var hitReportTimer = 0;
 
       // ── bridge ──────────────────────────────────────────────
@@ -359,7 +408,11 @@
         btn.className = "pill-btn";
         btn.dataset.act = act;
         btn.innerHTML = ICON[iconKey];
-        btn.title = label;
+        btn.setAttribute("aria-label", label);
+        var tip = document.createElement("span");
+        tip.className = "tip";
+        tip.textContent = label;
+        btn.appendChild(tip);
         if (role) btn.dataset.role = role;
         btn.addEventListener("click", function (ev) {
           ev.stopPropagation();
@@ -390,9 +443,14 @@
         if (!c) return;
         var btn = c.ui.pill.querySelector('[data-role="chat"]');
         if (!btn) return;
+        var label = chatting ? "停止闲聊" : "她们聊聊";
         btn.dataset.act = chatting ? "stop_chat" : "group_chat";
         btn.innerHTML = chatting ? ICON.stop : ICON.chat;
-        btn.title = chatting ? "停止闲聊" : "她们聊聊";
+        btn.setAttribute("aria-label", label);
+        var tip = document.createElement("span");
+        tip.className = "tip";
+        tip.textContent = label;
+        btn.appendChild(tip);
         btn.disabled = !chatting && ORDER.length < 2;
         btn.classList.toggle("active", chatting);
       }
@@ -402,6 +460,7 @@
         var act = btn.dataset.act;
         pillSuppressed = true;
         hidePillNow();
+        if (act === "text_input") { focusInput(id); return; }
         if (act === "menu") { callBridge("menu", [id]); return; }
         callBridge("action", [id, act]);
       }
@@ -466,16 +525,177 @@
         hoverChar = id;
         clearTimeout(pillShowTimer);
         clearTimeout(pillHideTimer);
-        if (pillSuppressed || pillShown === id) return;
-        pillShowTimer = setTimeout(function () { showPill(id); }, HOVER_SHOW_MS);
+        clearTimeout(inputHideTimer);
+        if (!pillSuppressed && pillShown !== id) {
+          pillShowTimer = setTimeout(function () { showPill(id); }, HOVER_SHOW_MS);
+        }
+        if (inputSuppressed !== id && inputShown !== id) {
+          clearTimeout(inputShowTimer);
+          inputShowTimer = setTimeout(function () { showInput(id); }, HOVER_SHOW_MS);
+        }
       }
 
       function onCharLeave(id) {
         if (hoverChar === id) hoverChar = null;
         pillSuppressed = false;
+        if (inputSuppressed === id) inputSuppressed = null;
         clearTimeout(pillShowTimer);
+        clearTimeout(inputShowTimer);
         scheduleHidePill();
+        scheduleInputHide(id);
       }
+
+      // ── hover input box (white, slides out below the char) ──
+      function inputBusy(c) {
+        return !!c && (c.status === "thinking" || c.status === "speaking" || c.status === "working");
+      }
+
+      function updateInputButton(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui || !c.ui.inputBtn) return;
+        var busy = inputBusy(c);
+        c.ui.inputBtn.textContent = busy ? "停止" : "发送 →";
+        c.ui.inputBtn.dataset.mode = busy ? "stop" : "send";
+      }
+
+      function showInput(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui || !c.ui.inputBox) return;
+        if (drag && drag.moved) return;
+        if (inputShown && inputShown !== id) hideInputNow(inputShown);
+        if (inputShown === id) return;
+        c.ui.input.value = DRAFT[id] || "";
+        c.ui.inputBox.classList.add("show");
+        c.ui.slot.classList.add("typing");
+        inputShown = id;
+        updateInputButton(id);
+        reportHits();
+        setTimeout(reportHits, 240);   // re-report once the slide-in transform has settled
+      }
+
+      function hideInputNow(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui || !c.ui.inputBox) return;
+        if (inputFocused === id) inputFocused = null;
+        var wasShown = inputShown === id;
+        if (wasShown) inputShown = null;
+        c.ui.inputBox.classList.remove("show");
+        c.ui.slot.classList.remove("typing");
+        if (wasShown && document.activeElement === c.ui.input) {
+          try { c.ui.input.blur(); } catch (e) {}
+        }
+        reportHits();
+      }
+
+      function scheduleInputHide(id) {
+        clearTimeout(inputHideTimer);
+        inputHideTimer = setTimeout(function () {
+          if (inputFocused === id) return;               // typing: keep the box while it has focus
+          if (hoverChar === id || inputHovered === id) return;
+          if (inputShown === id) hideInputNow(id);
+        }, HOVER_HIDE_MS);
+      }
+
+      // cancel = blur + slide down; the typed draft stays and is restored on next open
+      function cancelInput(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui) return;
+        DRAFT[id] = c.ui.input.value;
+        var wasActive = inputShown === id || inputFocused === id || document.activeElement === c.ui.input;
+        hideInputNow(id);
+        if (wasActive && (hoverChar === id || inputHovered === id)) inputSuppressed = id;
+      }
+
+      function focusInput(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui) return;
+        clearTimeout(inputShowTimer);
+        clearTimeout(inputHideTimer);
+        inputSuppressed = null;
+        showInput(id);
+        try { c.ui.input.focus(); } catch (e) {}
+        try {
+          var n = c.ui.input.value.length;
+          c.ui.input.setSelectionRange(n, n);
+        } catch (e) {}
+        reportHits();
+      }
+
+      function submitInput(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui) return;
+        var text = c.ui.input.value.trim();
+        if (!text) { cancelInput(id); return; }
+        c.ui.input.value = "";
+        DRAFT[id] = "";
+        hideInputNow(id);
+        if (hoverChar === id || inputHovered === id) inputSuppressed = id;
+        callBridge("submitText", [id, text]);
+      }
+
+      function bindInputEvents(id) {
+        var c = CHARS[id];
+        if (!c) return;
+        var ui = c.ui, input = ui.input, box = ui.inputBox, btn = ui.inputBtn;
+        box.addEventListener("pointerenter", function () {
+          inputHovered = id;
+          clearTimeout(inputHideTimer);
+          inputHideTimer = 0;
+        });
+        box.addEventListener("pointerleave", function () {
+          if (inputHovered === id) inputHovered = null;
+          scheduleInputHide(id);
+        });
+        box.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
+        input.addEventListener("input", function () { DRAFT[id] = input.value; });
+        input.addEventListener("focus", function () {
+          inputFocused = id;
+          clearTimeout(inputHideTimer);
+          inputHideTimer = 0;
+          callBridge("activate", []);   // top-level window must be active to receive typing
+        });
+        input.addEventListener("blur", function () {
+          DRAFT[id] = input.value;
+          if (inputFocused === id) inputFocused = null;
+          if (inputShown === id) {
+            hideInputNow(id);
+            if (hoverChar === id || inputHovered === id) inputSuppressed = id;
+          }
+        });
+        input.addEventListener("keydown", function (ev) {
+          if (ev.isComposing) return;
+          if (ev.key === "Enter") { ev.preventDefault(); submitInput(id); }
+          else if (ev.key === "Escape") { ev.preventDefault(); cancelInput(id); }
+        });
+        btn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          if (btn.dataset.mode === "stop") {
+            hideInputNow(id);
+            if (hoverChar === id || inputHovered === id) inputSuppressed = id;
+            callBridge("action", [id, "interrupt"]);
+          } else {
+            submitInput(id);
+          }
+        });
+      }
+
+      // clicking anywhere outside the input box cancels it (draft saved)
+      document.addEventListener("pointerdown", function (ev) {
+        if (!inputShown) return;
+        var c = CHARS[inputShown];
+        if (c && c.ui.inputBox.contains(ev.target)) return;
+        cancelInput(inputShown);
+      }, true);
+
+      // losing window focus (clicking the desktop / another app) also cancels it
+      window.addEventListener("blur", function () {
+        if (inputShown) cancelInput(inputShown);
+      });
+
+      window.focusLive2DInput = function (id) {
+        id = charId(id);
+        if (id) focusInput(id);
+      };
 
       // ── pointer: drag body / click / context menu / wheel zoom ──
       function onCharPointerDown(id, ev) {
@@ -519,7 +739,6 @@
         try { d.el.classList.remove("dragging"); } catch (err) {}
         if (!d.moved) {
           hoverChar = id;
-          if (!cancelled) callBridge("charClick", [id]);
           return;
         }
         hoverChar = null; hoverPill = null;
@@ -566,6 +785,7 @@
             add(c.ui.charEl);
             if (c.ui.bubble.classList.contains("show")) add(c.ui.bubble);
             if (c.ui.pill.classList.contains("show")) add(c.ui.pill);
+            if (c.ui.inputBox.classList.contains("show")) add(c.ui.inputBox);
           });
           window.__LEAF_LAST_HITS__ = rects;
           callBridge("setHitRects", [JSON.stringify(rects)]);
@@ -625,7 +845,9 @@
         connectBridge();
         Object.keys(RT).forEach(function (id) { stopBubbleTimers(id); });
         clearTimeout(pillShowTimer); clearTimeout(pillHideTimer);
+        clearTimeout(inputShowTimer); clearTimeout(inputHideTimer);
         pillShown = null; hoverChar = null; hoverPill = null; drag = null;
+        inputShown = null; inputHovered = null; inputFocused = null; inputSuppressed = null;
         ORDER.forEach(function (id) {
           var c = CHARS[id];
           if (c && c.model) {
@@ -667,6 +889,23 @@
           pill.className = "pill";
           slot.appendChild(pill);
 
+          var inputBox = document.createElement("div");
+          inputBox.className = "inputbox";
+          var inputField = document.createElement("input");
+          inputField.type = "text";
+          inputField.autocomplete = "off";
+          inputField.spellcheck = false;
+          inputField.placeholder = "对 " + (cfg.name || "她") + " 说…";
+          inputField.value = DRAFT[cid] || "";
+          var inputBtn = document.createElement("button");
+          inputBtn.type = "button";
+          inputBtn.className = "input-send";
+          inputBtn.textContent = "发送 →";
+          inputBtn.dataset.mode = "send";
+          inputBox.appendChild(inputField);
+          inputBox.appendChild(inputBtn);
+          slot.appendChild(inputBox);
+
           var charEl = document.createElement("div");
           charEl.className = "char";
           slot.appendChild(charEl);
@@ -694,11 +933,17 @@
 
           CHARS[cid] = {
             id: cid, meta: cfg, model: model, status: "idle", lip: null,
-            ui: { slot: slot, name: nameEl, status: stEl, bubble: bubble, bubbleName: bubbleName, bubbleText: bubbleText, charEl: charEl, pill: pill }
+            ui: {
+              slot: slot, name: nameEl, status: stEl,
+              bubble: bubble, bubbleName: bubbleName, bubbleText: bubbleText,
+              charEl: charEl, pill: pill,
+              inputBox: inputBox, input: inputField, inputBtn: inputBtn
+            }
           };
           ORDER.push(cid);
           buildPill(cid);
           bindCharEvents(cid);
+          bindInputEvents(cid);
         }
         layout();
         ORDER.forEach(applyPending);
@@ -724,6 +969,7 @@
           try { c.model.motion(c.meta.motions.thinking); } catch (e) {}
         }
         renderStatus(c);
+        updateInputButton(id);
         if (c.status === "speaking") {
           // bubble stays while speaking: no linger countdown
           if (RT[id]) { clearInterval(RT[id].lingerTimer); RT[id].lingerTimer = 0; }

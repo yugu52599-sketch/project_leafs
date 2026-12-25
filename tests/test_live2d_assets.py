@@ -69,21 +69,39 @@ class Live2DAssetsTests(unittest.TestCase):
             "dragStart",
             "dragBy",
             "dragEnd",
-            "charClick",
+            "submitText",
+            "focusLive2DInput",
             "setHitRects",
             "zoom",
             "QWebChannel",
         ):
             self.assertIn(api, HTML)
-        for cls in (".bubble", ".bubble-text", ".pill", "bubble-name"):
+        for cls in (".bubble", ".bubble-text", ".pill", "bubble-name", ".inputbox", ".pill .tip"):
             self.assertIn(cls, HTML)
         self.assertIn("wheel", HTML)
+
+    def test_html_hover_input_box_and_custom_tooltips(self):
+        self.assertIn('inputBox.className = "inputbox"', HTML)
+        self.assertIn('classList.add("show")', HTML)
+        self.assertIn('inputBox.classList.contains("show")', HTML)
+        self.assertIn("function focusInput", HTML)
+        self.assertIn("function submitInput", HTML)
+        # tooltips are custom paper-colored spans, not native title tooltips
+        self.assertIn('tip.className = "tip"', HTML)
+        self.assertNotIn("btn.title", HTML)
+        self.assertNotIn(".title =", HTML)
 
     def test_desktop_ui_has_no_qt_mouse_drag_overrides(self):
         src = (ROOT / "src" / "desktop_ui.py").read_text(encoding="utf-8")
         self.assertNotIn("_DragHandle", src)
         self.assertNotIn("_DragWebView", src)
         self.assertNotIn("def mouseMoveEvent", src)
+
+    def test_desktop_ui_has_no_separate_input_window(self):
+        src = (ROOT / "src" / "desktop_ui.py").read_text(encoding="utf-8")
+        self.assertNotIn("_InputBar", src)
+        self.assertNotIn("_on_char_click", src)
+        self.assertIn('registerObject("leaf"', src)
 
     def test_desktop_ui_registers_bridge(self):
         src = (ROOT / "src" / "desktop_ui.py").read_text(encoding="utf-8")

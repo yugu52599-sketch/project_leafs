@@ -1,3 +1,5 @@
+"""Live2D desktop window manager (main window with side-by-side chars + detached windows)."""
+
 from __future__ import annotations
 
 import argparse
@@ -10,16 +12,11 @@ import time
 from urllib.parse import urlencode
 from urllib.request import urlretrieve
 
-from PySide6.QtCore import QEvent, QTimer, QUrl, Qt, Signal
+from PySide6.QtCore import QObject, QTimer, QUrl, Qt
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import (
-    QApplication,
-    QWidget,
-    QVBoxLayout,
-    QHBoxLayout,
-    QPushButton,
-    QLineEdit,
-)
+from PySide6.QtWidgets import QApplication, QWidget
+
+from src.ui_protocol import assign_windows, parse_command_line, window_size_for
 
 
 def _ensure_ui_libs(ui_dir: Path) -> None:
@@ -59,7 +56,6 @@ class _LocalStaticServer:
 
     def start(self) -> None:
         Thread(target=self._listen, daemon=True).start()
-        # wait for server to be ready
         deadline = time.monotonic() + 5
         while self._port == 0 and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -82,32 +78,25 @@ class _DragWebView(QWebEngineView):
         super().__init__(parent)
         self._press_global = None
         self._press_window_pos = None
-        self._dragging = False
-        self._can_drag_window = False
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
             self._press_global = event.globalPosition().toPoint()
             self._press_window_pos = self.window().pos()
-            self._dragging = False
-            self._can_drag_window = True
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._can_drag_window and self._press_global is not None and self._press_window_pos is not None:
+        if self._press_global is not None and self._press_window_pos is not None:
             now = event.globalPosition().toPoint()
             delta = now - self._press_global
             if delta.manhattanLength() > 4:
-                self._dragging = True
                 self.window().move(self._press_window_pos + delta)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self._can_drag_window:
+        if event.button() == Qt.MouseButton.LeftButton:
             self._press_global = None
             self._press_window_pos = None
-            self._dragging = False
-            self._can_drag_window = False
         super().mouseReleaseEvent(event)
 
 
@@ -147,150 +136,12 @@ class _DragHandle(QWidget):
         super().mouseReleaseEvent(event)
 
 
-# ── button styles ──
-
-_BUTTON_BASE = (
-    "QPushButton {"
-    "background: rgba(255, 255, 255, 0.88);"
-    "border: 1px solid rgba(80, 80, 80, 0.18);"
-    "border-radius: 10px;"
-    "padding: 6px 14px;"
-    "font-size: 14px;"
-    "color: #2b2b2b;"
-    "}"
-    "QPushButton:hover {"
-    "background: rgba(255, 255, 255, 0.96);"
-    "}"
-    "QPushButton:pressed {"
-    "background: rgba(200, 200, 200, 0.88);"
-    "}"
-)
-
-_INPUT_BASE = (
-    "QLineEdit {"
-    "background: rgba(255, 255, 255, 0.88);"
-    "border: 1px solid rgba(80, 80, 80, 0.18);"
-    "border-radius: 10px;"
-    "padding: 6px 14px;"
-    "font-size: 14px;"
-    "color: #2b2b2b;"
-    "}"
-)
-
-
-# ── floating controls window (text input + buttons) ──
-
-
-class _ControlsWindow(QWidget):
-    """Tiny independent window placed near the Live2D model."""
-
-    text_submitted = Signal(str)
-    voice_triggered = Signal()
+class _CharWindow(QWidget):
+    """One frameless translucent window rendering 1..N Live2D characters side by side."""
 
     def __init__(
         self,
-        on_text: object = None,
-        on_voice: object = None,
-    ) -> None:
-        super().__init__()
-        self.setWindowTitle("助手")
-        self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 2, 4, 2)
-        layout.setSpacing(6)
-
-        self._text_input = QLineEdit()
-        self._text_input.setPlaceholderText("输入文字后按回车发送...")
-        self._text_input.setStyleSheet(_INPUT_BASE)
-        self._text_input.setMinimumWidth(220)
-        self._text_input.returnPressed.connect(self._emit_text)
-        self._text_input.textChanged.connect(self._on_text_changed)
-        layout.addWidget(self._text_input)
-
-        self._send_btn = QPushButton("发送")
-        self._send_btn.setStyleSheet(_BUTTON_BASE)
-        self._send_btn.clicked.connect(self._emit_text)
-        self._send_btn.setEnabled(False)
-        layout.addWidget(self._send_btn)
-
-        self._voice_btn = QPushButton("语音")
-        self._voice_btn.setStyleSheet(_BUTTON_BASE)
-        self._voice_btn.clicked.connect(self.voice_triggered.emit)
-        layout.addWidget(self._voice_btn)
-
-        self.adjustSize()
-
-        if on_text:
-            self.text_submitted.connect(on_text)
-        if on_voice:
-            self.voice_triggered.connect(on_voice)
-
-    def _on_text_changed(self, text: str) -> None:
-        self._send_btn.setEnabled(bool(text.strip()))
-
-    def _emit_text(self) -> None:
-        text = self._text_input.text().strip()
-        if text:
-            self.text_submitted.emit(text)
-            self._text_input.clear()
-
-    def set_status(self, status: str) -> None:
-        if status == "speaking":
-            self._text_input.setEnabled(False)
-            self._send_btn.setEnabled(False)
-            self._voice_btn.setText("说话中")
-            self._voice_btn.setStyleSheet(
-                _BUTTON_BASE.replace("rgba(255, 255, 255",
-                                      "rgba(100, 220, 100")
-            )
-            self._voice_btn.setEnabled(False)
-        elif status == "thinking":
-            self._text_input.setEnabled(False)
-            self._send_btn.setEnabled(False)
-            self._voice_btn.setText("思考中")
-            self._voice_btn.setStyleSheet(
-                _BUTTON_BASE.replace("rgba(255, 255, 255",
-                                      "rgba(255, 180, 80")
-            )
-            self._voice_btn.setEnabled(False)
-        elif status == "listening":
-            self._text_input.setEnabled(True)
-            self._send_btn.setEnabled(bool(self._text_input.text().strip()))
-            self._voice_btn.setText("聆听中")
-            self._voice_btn.setStyleSheet(
-                _BUTTON_BASE.replace("rgba(255, 255, 255",
-                                      "rgba(80, 180, 255")
-            )
-            self._voice_btn.setEnabled(False)
-        elif status == "recording":
-            self._text_input.setEnabled(False)
-            self._send_btn.setEnabled(False)
-            self._voice_btn.setText("录音中")
-            self._voice_btn.setStyleSheet(
-                _BUTTON_BASE.replace("rgba(255, 255, 255",
-                                      "rgba(255, 100, 100")
-            )
-            self._voice_btn.setEnabled(False)
-        else:  # idle, listening, or unknown
-            self._voice_btn.setText("语音")
-            self._voice_btn.setStyleSheet(_BUTTON_BASE)
-            self._voice_btn.setEnabled(True)
-            self._text_input.setEnabled(True)
-            self._send_btn.setEnabled(bool(self._text_input.text().strip()))
-
-
-class Live2DWindow(QWidget):
-    def __init__(
-        self,
-        model_path: Path,
-        state_path: Path,
-        command_path: Path,
+        char_defs: list[dict],
         width: int,
         height: int,
         x: int,
@@ -299,18 +150,16 @@ class Live2DWindow(QWidget):
         static_server: _LocalStaticServer,
     ) -> None:
         super().__init__()
-        self._state_path = state_path
-        self._command_path = command_path
-        self._last_timestamp = -1
         self._project_root = project_root
         self._static_server = static_server
-        self._base_width = width
-        self._base_height = height
-        self._scale = 1.0
-        self._current_status = "idle"
+        self.char_ids = [d["id"] for d in char_defs]
 
-        self.setWindowTitle("Live2D Desktop UI")
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setWindowTitle("Project Leaf")
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.resize(width, height)
         screen = QApplication.primaryScreen()
@@ -320,137 +169,231 @@ class Live2DWindow(QWidget):
             cy = geom.y() + max(0, (geom.height() - height) // 2)
             self.move(cx, cy)
         else:
-            self.move(x, y)
+            self.move(max(0, x), max(0, y))
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
         self._web = _DragWebView(self)
         self._web.setStyleSheet("background: transparent;")
         self._web.page().setBackgroundColor(Qt.GlobalColor.transparent)
-        layout.addWidget(self._web)
+        self._web.setGeometry(0, 0, width, height)
         self._drag_handle = _DragHandle(self)
+        self._drag_handle.setGeometry(0, 0, width, 42)
         self._drag_handle.raise_()
-
         self._page_loaded = False
         self._web.loadFinished.connect(lambda ok: setattr(self, "_page_loaded", True))
 
-        model_rel = model_path.resolve().relative_to(self._project_root.resolve()).as_posix()
-        model_url = f"{self._static_server.base_url}/{model_rel}"
-        char_config = [
-            {
-                "id": "main",
-                "name": "",
-                "modelUrl": model_url,
-                "idleMotion": None,
-                "expressions": {},
-                "motions": {},
-            }
-        ]
+        self.load_chars(char_defs)
+
+    def _model_url(self, rel_path: str) -> str:
+        try:
+            rel = Path(rel_path).resolve().relative_to(self._project_root.resolve()).as_posix()
+        except ValueError:
+            rel = Path(rel_path).as_posix().lstrip("/")
+        return f"{self._static_server.base_url}/{rel}"
+
+    def load_chars(self, char_defs: list[dict]) -> None:
+        self.char_ids = [d["id"] for d in char_defs]
+        config = []
+        for d in char_defs:
+            model_path = d.get("model_path") or d.get("modelUrl") or ""
+            model_url = model_path if str(model_path).startswith("http") else (self._model_url(model_path) if model_path else "")
+            config.append(
+                {
+                    "id": d["id"],
+                    "name": d.get("name", ""),
+                    "modelUrl": model_url,
+                    "idleMotion": d.get("idle_motion") or d.get("idleMotion") or None,
+                    "expressions": d.get("expressions") or {},
+                    "motions": d.get("motions") or {},
+                    "accentColor": d.get("accent_color") or d.get("accentColor") or "#5F7355",
+                }
+            )
+        self._page_loaded = False
         page_url = QUrl(
             f"{self._static_server.base_url}/ui/live2d.html?"
-            f"{urlencode({'config': json.dumps(char_config, ensure_ascii=False)})}"
+            f"{urlencode({'config': json.dumps(config, ensure_ascii=False)})}"
         )
         self._web.load(page_url)
-
-        self._controls = _ControlsWindow(self._send_text_command, self._send_voice_command)
-
-        self._timer = QTimer(self)
-        self._timer.setInterval(250)
-        self._timer.timeout.connect(self._sync_state)
-        self._timer.start()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        self._ensure_controls_visible()
-
-    def hideEvent(self, event) -> None:  # noqa: N802
-        self._controls.hide()
-        super().hideEvent(event)
-
-    def moveEvent(self, event) -> None:  # noqa: N802
-        super().moveEvent(event)
-        self._ensure_controls_visible()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._web.setGeometry(0, 0, self.width(), self.height())
         self._drag_handle.setGeometry(0, 0, self.width(), 42)
         self._drag_handle.raise_()
-        self._ensure_controls_visible()
 
-    def closeEvent(self, event) -> None:  # noqa: N802
-        self._controls.close()
-        super().closeEvent(event)
+    def run_js(self, script: str) -> None:
+        if self._page_loaded:
+            self._web.page().runJavaScript(script)
 
-    def _sync_controls_geometry(self) -> None:
-        controls_size = self._controls.sizeHint()
-        controls_width = controls_size.width()
-        controls_height = controls_size.height()
-        controls_x = self.x() + max(0, (self.width() - controls_width) // 2)
-        controls_y = self.y() + max(0, int(self.height() * 0.94) - controls_height // 2)
-        self._controls.setGeometry(controls_x, controls_y, controls_width, controls_height)
 
-    def _ensure_controls_visible(self) -> None:
-        self._sync_controls_geometry()
-        self._controls.show()
-        self._controls.raise_()
+class DesktopController(QObject):
+    """Owns the main window and detached character windows; syncs state + window commands."""
 
-    def focusInEvent(self, event) -> None:  # noqa: N802
-        super().focusInEvent(event)
-        self._ensure_controls_visible()
+    def __init__(
+        self,
+        *,
+        state_path: Path,
+        command_path: Path,
+        project_root: Path,
+        static_server: _LocalStaticServer,
+        char_defs: list[dict],
+        width: int,
+        height: int,
+        x: int,
+        y: int,
+    ) -> None:
+        super().__init__()
+        self._state_path = state_path
+        self._command_path = command_path
+        self._project_root = project_root
+        self._static_server = static_server
+        self._char_defs = {d["id"]: d for d in char_defs}
+        self._order = [d["id"] for d in char_defs]
+        self._detached: set[str] = set()
+        self._windows: dict[str, _CharWindow] = {}
+        self._base_size = (width, height)
+        self._origin = (x, y)
+        self._last_timestamp = -1
+        self._last_state: dict[str, dict] = {}
+        self._cmd_read_pos = 0
 
-    def changeEvent(self, event) -> None:  # noqa: N802
-        super().changeEvent(event)
-        if event.type() == QEvent.Type.ActivationChange and self.isVisible():
-            self._ensure_controls_visible()
+        self._sync_windows()
+        self._timer = QTimer(self)
+        self._timer.setInterval(250)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
 
-    def _append_command(self, payload: dict) -> None:
-        payload["timestamp"] = payload.get("timestamp") or int(time.time() * 1000)
-        self._command_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._command_path.open("a", encoding="utf-8") as fp:
-            fp.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    # ── window management ────────────────────────────────────
+    def _sync_windows(self) -> None:
+        mapping = assign_windows(self._order, self._detached)
+        for key in list(self._windows):
+            if key not in mapping:
+                win = self._windows.pop(key)
+                win.close()
+                win.deleteLater()
+        for key, ids in mapping.items():
+            defs = [self._char_defs[i] for i in ids if i in self._char_defs]
+            if key in self._windows:
+                if self._windows[key].char_ids != ids:
+                    self._windows[key].load_chars(defs)
+                continue
+            if key == "main":
+                wx, wy = window_size_for(len(ids), base=self._base_size)
+                px, py = self._origin
+            else:
+                wx, wy = self._base_size
+                px, py = self._origin[0] + 40, self._origin[1] + 40
+            win = _CharWindow(
+                defs,
+                wx,
+                wy,
+                px,
+                py,
+                self._project_root,
+                self._static_server,
+            )
+            self._windows[key] = win
+            win.show()
+        main = self._windows.get("main")
+        if main is not None and "main" in mapping:
+            wx, wy = window_size_for(len(mapping["main"]), base=self._base_size)
+            if main.width() != wx or main.height() != wy:
+                main.resize(wx, wy)
 
-    def _send_text_command(self, text: str) -> None:
-        self._append_command({"type": "text", "text": text})
-        self._ensure_controls_visible()
+    # ── state sync ───────────────────────────────────────────
+    def _window_keys_for(self, char_id: str) -> list[str]:
+        return [key for key, win in self._windows.items() if char_id in win.char_ids]
 
-    def _send_voice_command(self) -> None:
-        self._append_command({"type": "voice"})
-        self._ensure_controls_visible()
-
-    def _sync_state(self) -> None:
-        if not self._state_path.exists():
-            return
-        try:
-            payload = json.loads(self._state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
+    def _apply_state_payload(self, payload: dict) -> None:
         timestamp = int(payload.get("timestamp", -1))
         if timestamp <= self._last_timestamp:
             return
         self._last_timestamp = timestamp
+        chars = payload.get("characters")
+        if not isinstance(chars, dict):
+            chars = {
+                "main": {
+                    "status": payload.get("status", "idle"),
+                    "emotion": payload.get("emotion", ""),
+                    "voice": payload.get("voice", ""),
+                }
+            }
+        for cid, info in chars.items():
+            if not isinstance(info, dict):
+                continue
+            status = str(info.get("status", "idle"))
+            emotion = str(info.get("emotion", "") or "")
+            voice = str(info.get("voice", "") or "")
+            prev = self._last_state.get(cid, {})
+            if status != prev.get("status"):
+                cid_js = json.dumps(cid, ensure_ascii=False)
+                status_js = json.dumps(status, ensure_ascii=False)
+                for key in self._window_keys_for(cid):
+                    self._windows[key].run_js(f"window.setLive2DStatus({cid_js}, {status_js});")
+            if emotion and emotion != prev.get("emotion"):
+                cid_js = json.dumps(cid, ensure_ascii=False)
+                emo_js = json.dumps(emotion, ensure_ascii=False)
+                voice_js = json.dumps(voice, ensure_ascii=False)
+                for key in self._window_keys_for(cid):
+                    self._windows[key].run_js(
+                        f"window.setLive2DEmotion({cid_js}, {emo_js}, {voice_js});"
+                    )
+            self._last_state[cid] = {"status": status, "emotion": emotion, "voice": voice}
 
-        status = payload.get("status", "idle")
+    def _apply_window_commands(self) -> None:
+        try:
+            with self._command_path.open("r", encoding="utf-8") as fp:
+                fp.seek(self._cmd_read_pos)
+                lines = fp.readlines()
+                self._cmd_read_pos = fp.tell()
+        except OSError:
+            return
+        changed = False
+        for line in lines:
+            cmd = parse_command_line(line)
+            if not cmd:
+                continue
+            ctype = str(cmd.get("type", ""))
+            if ctype.startswith("detach:"):
+                cid = ctype.split(":", 1)[1]
+                if cid in self._char_defs and cid not in self._detached:
+                    self._detached.add(cid)
+                    changed = True
+            elif ctype.startswith("attach:"):
+                cid = ctype.split(":", 1)[1]
+                if cid in self._detached:
+                    self._detached.discard(cid)
+                    changed = True
+            elif ctype == "detach" and cmd.get("id"):
+                cid = str(cmd["id"])
+                if cid in self._char_defs and cid not in self._detached:
+                    self._detached.add(cid)
+                    changed = True
+            elif ctype == "attach" and cmd.get("id"):
+                cid = str(cmd["id"])
+                if cid in self._detached:
+                    self._detached.discard(cid)
+                    changed = True
+        if changed:
+            self._sync_windows()
 
-        # push status to web view and controls
-        if status != self._current_status:
-            self._current_status = status
-            if self._page_loaded:
-                safe_status = json.dumps(status, ensure_ascii=False)
-                self._web.page().runJavaScript(
-                    f"window.setLive2DStatus({safe_status});"
-                )
-            self._controls.set_status(status)
+    def _tick(self) -> None:
+        self._apply_window_commands()
+        try:
+            payload = json.loads(self._state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if isinstance(payload, dict):
+            self._apply_state_payload(payload)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", required=True)
+    parser.add_argument("--model", default="")
+    parser.add_argument("--characters", default="", help="JSON list of character defs")
     parser.add_argument("--state", required=True)
     parser.add_argument("--commands", required=True)
-    parser.add_argument("--width", type=int, default=420)
-    parser.add_argument("--height", type=int, default=680)
+    parser.add_argument("--width", type=int, default=360)
+    parser.add_argument("--height", type=int, default=500)
     parser.add_argument("--x", type=int, default=-1)
     parser.add_argument("--y", type=int, default=-1)
     args = parser.parse_args()
@@ -461,19 +404,38 @@ def main() -> None:
     static_server = _LocalStaticServer(project_root)
     static_server.start()
 
+    char_defs: list[dict]
+    if args.characters:
+        char_defs = json.loads(args.characters)
+    elif args.model:
+        char_defs = [
+            {
+                "id": "main",
+                "name": "",
+                "model_path": args.model,
+                "idle_motion": None,
+                "expressions": {},
+                "motions": {},
+                "accent_color": "#5F7355",
+            }
+        ]
+    else:
+        char_defs = []
+
     app = QApplication([])
-    window = Live2DWindow(
-        model_path=Path(args.model),
+    controller = DesktopController(
         state_path=Path(args.state),
         command_path=Path(args.commands),
+        project_root=project_root,
+        static_server=static_server,
+        char_defs=char_defs,
         width=args.width,
         height=args.height,
         x=args.x,
         y=args.y,
-        project_root=project_root,
-        static_server=static_server,
     )
-    window.show()
+    if not controller._windows:
+        print("[UI] 没有可显示的角色（characters 为空）。")
     app.exec()
 
 

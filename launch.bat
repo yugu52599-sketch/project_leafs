@@ -1,4 +1,8 @@
 @echo off
 cd /d "%~dp0"
-python -m src.launcher
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" -m src.launcher
+) else (
+  python -m src.launcher
+)
 pause

@@ -33,10 +33,15 @@ class AgentLoop:
         max_turns: int = 20,
         max_seconds: int = 600,
         audit_dir: Path | None = None,
+        extra_tools: list[dict] | None = None,
+        tool_handlers: dict | None = None,
     ) -> None:
         self._client = client
         self._allowed = set(tools or [])
         self._tools = [t for t in TOOL_SPECS if t["name"] in self._allowed]
+        if extra_tools:
+            self._tools.extend(extra_tools)
+        self._handlers = dict(tool_handlers or {})
         self._workspace = Path(workspace)
         self._gate = gate
         self._max_turns = max(1, int(max_turns))
@@ -139,7 +144,10 @@ class AgentLoop:
                     approved = False
                 else:
                     approved = True
-                    res = execute_tool(tc.name, tc.arguments, self._workspace)
+                    if tc.name in self._handlers:
+                        res = self._handlers[tc.name](tc.arguments)
+                    else:
+                        res = execute_tool(tc.name, tc.arguments, self._workspace)
                     content = res.output if res.ok else f"错误：{res.error}"
                 content = content[: 16 * 1024]
                 record = {

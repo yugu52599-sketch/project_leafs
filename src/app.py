@@ -9,6 +9,11 @@ import time
 
 import sounddevice as sd
 
+from src.agent.approval import new_request_id, wait_for_approval, write_approval_request
+from src.agent.loop import AgentLoop
+from src.agent.permissions import PermissionGate, make_diff_preview
+from src.agent.subagent import _role_text, make_dispatch_tool
+from src.agent.tools import TOOL_SPECS
 from src.app_helpers import parse_input, should_auto_selfchat
 from src.characters import (
     active_packs,
@@ -403,6 +408,128 @@ def main() -> None:
     pending_selfchat = False
     quit_requested = False
 
+    # ── Agent work mode helpers ──
+    approval_req_path = runtime_dir / "agent_approval.json"
+    approval_res_path = runtime_dir / "agent_approval_result.json"
+    agent_logs_dir = runtime_dir / "agent_logs"
+    lead_tools = list((primary.agent or {}).get("tools") or [t["name"] for t in TOOL_SPECS])
+
+    def _ask_approval(actor: str, tool: str, args: dict, preview: str) -> str:
+        if not settings.agent_require_approval:
+            return "once"
+        req_id = new_request_id()
+        summary = json.dumps(args, ensure_ascii=False)[:200]
+        write_approval_request(approval_req_path, req_id, actor, tool, summary, preview)
+        print(f"[Agent] 需要确认：{actor} 想执行 {tool} —— {summary[:120]}")
+        try:
+            return wait_for_approval(approval_req_path, approval_res_path, req_id, timeout=120.0)
+        except Exception:  # noqa: BLE001
+            return "deny"
+
+    def _make_loop_factory(workspace: Path, gate: PermissionGate, stop_holder: dict):
+        def _make_loop(pack, *, tools, system_prompt, actor, max_turns):
+            profile = providers.active("agent")
+            model = ""
+            if profile is not None:
+                model = profile.models.get("agent") or profile.models.get("chat") or settings.openai_model
+                client = create_client(profile, model=model, system_prompt="")
+            else:
+                client = ChatClient(
+                    settings.openai_api_key,
+                    settings.openai_base_url,
+                    settings.openai_model,
+                    "",
+                    reasoning_effort=settings.llm_reasoning_effort,
+                )
+            extra: list[dict] = []
+            handlers: dict = {}
+            if "dispatch_subagent" in tools:
+                spec, handler = make_dispatch_tool(
+                    packs,
+                    primary.id,
+                    make_loop=lambda p, **kw: _make_loop(p, **kw),
+                    transcript=transcript,
+                    stop_event=stop_holder.get("stop"),
+                    lead_tools=lead_tools,
+                    lead_max_turns=settings.agent_max_turns,
+                )
+                extra.append(spec)
+                handlers["dispatch_subagent"] = handler
+            return AgentLoop(
+                client,
+                tools=list(tools),
+                workspace=workspace,
+                gate=gate,
+                max_turns=max_turns,
+                max_seconds=settings.agent_max_seconds,
+                audit_dir=agent_logs_dir,
+                extra_tools=extra,
+                tool_handlers=handlers,
+            )
+
+        return _make_loop
+
+    def make_work_worker(task: str):
+        def worker(stop_event) -> None:
+            if not settings.agent_enabled:
+                print("[Agent] 工作模式未启用（启动器 → 大脑 → Agent → 启用 Agent 工作模式）。")
+                return
+            workspace = Path(settings.agent_workspace).expanduser()
+            try:
+                workspace.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
+            stop_holder = {"stop": stop_event}
+            gate = PermissionGate(
+                workspace,
+                ask_fn=lambda name, args, preview: _ask_approval(primary.id, name, args, preview),
+            )
+            make_loop = _make_loop_factory(workspace, gate, stop_holder)
+            persona_note = str((primary.agent or {}).get("persona_note") or "")
+            lead_system_prompt = (
+                _role_text(primary)
+                + "\n\n[工作模式·主代理] 你现在在帮用户处理一个实际任务。可以调用工具读写文件、执行命令（需用户批准）、"
+                "查阅网页；需要时用 dispatch_subagent 把子任务交给在场且被设为 sub 的子代理角色，汇总后向用户汇报。"
+                "完成后用你自己的角色口吻简短汇报结果（300 字以内），不要替别人发言。"
+                + (("\n" + persona_note) if persona_note else "")
+            )
+
+            def on_phase(phase: str) -> None:
+                if phase == "working":
+                    char_states[primary.id]["status"] = "working"
+                elif phase == "done" and char_states[primary.id]["status"] == "working":
+                    char_states[primary.id]["status"] = "idle"
+                push_state()
+
+            print(f"[Agent] 开始工作：{task}")
+            lead_loop = make_loop(
+                primary,
+                tools=lead_tools + ["dispatch_subagent"],
+                system_prompt=lead_system_prompt,
+                actor=primary.id,
+                max_turns=settings.agent_max_turns,
+            )
+            res = lead_loop.run(lead_system_prompt, task, stop_event, on_phase=on_phase)
+            if res.summary:
+                print(f"[Agent] {primary.name}：{res.summary}")
+                transcript.append("user", task, time.time())
+                transcript.append(primary.id, res.summary)
+                try:
+                    session_store.append_turn(task, res.summary)
+                except OSError:
+                    pass
+                speak_fn(primary.id, res.summary, stop_event)
+            else:
+                print(f"[Agent] 任务结束（{res.stop_reason}），没有汇报。")
+
+        return worker
+
+    def _is_work_intent(text: str) -> bool:
+        if not settings.agent_enabled:
+            return False
+        lower = (text or "").lower()
+        return any(kw and kw.lower() in lower for kw in settings.agent_trigger_keywords)
+
     def run_worker(worker_fn) -> bool:
         """Run a chat turn in a worker thread; poll for interrupt/new text meanwhile."""
         nonlocal pending_text, pending_work, pending_selfchat, quit_requested
@@ -478,8 +605,14 @@ def main() -> None:
     try:
         while not quit_requested:
             if pending_work:
-                print(f"[Agent] 尚未接入工作模式：{pending_work}")
+                task = pending_work
                 pending_work = ""
+                if task.startswith("（"):
+                    print("[Agent] 请在输入框或控制台用 /w 任务 下达具体任务。")
+                else:
+                    run_worker(make_work_worker(task))
+                    _reset_auto_topic()
+                    continue
             if pending_selfchat:
                 pending_selfchat = False
                 print("[系统] 开始「她们聊聊」。")
@@ -549,6 +682,10 @@ def main() -> None:
                 print("[系统] 触发「她们聊聊」。")
                 run_worker(lambda stop: orchestrator.start_self_chat(stop))
                 _reset_auto_topic()
+                continue
+
+            if _is_work_intent(user_text):
+                print("[Agent] 要我帮你做吗？确认请用 /w 开头发送同样的任务（例如 /w 帮我整理文件）。")
                 continue
 
             if auto_topic_turn:

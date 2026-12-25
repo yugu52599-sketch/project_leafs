@@ -16,7 +16,16 @@ from urllib.request import urlretrieve
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Qt
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLineEdit, QMenu, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from src import ui_theme
 from src.ui_protocol import assign_windows, menu_actions, parse_command_line, window_size_for
@@ -348,6 +357,73 @@ class _InputBar(QWidget):
             self._submit()
 
 
+class _ApprovalBar(QWidget):
+    """Paper-white approval bar shown when the agent wants to write/run something."""
+
+    def __init__(self, on_decision) -> None:
+        super().__init__()
+        self._on_decision = on_decision
+        self._request_id = ""
+        c = ui_theme.COLORS
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setStyleSheet(
+            f"QWidget {{ background: {c['paper_raised']}; border: 1px solid {c['border']}; border-radius: 6px; }}"
+            f"QLabel {{ border: none; color: {c['ink']}; font-size: 13px; }}"
+            f"QLabel#warn {{ color: {c['warn']}; font-size: 11px; }}"
+            f"QPushButton {{ background: {c['paper']}; border: 1px solid {c['border']}; border-radius: 6px;"
+            f" padding: 6px 14px; color: {c['ink']}; }}"
+            f"QPushButton:hover {{ background: {c['hover']}; }}"
+            f"QPushButton#primary {{ background: {c['ink']}; color: {c['paper']}; border-color: {c['ink']}; }}"
+        )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(6)
+        self._title = QLabel("")
+        self._title.setStyleSheet(f"border: none; color: {c['ink']}; font-size: 13px; font-weight: 600;")
+        layout.addWidget(self._title)
+        self._preview = QLabel("")
+        self._preview.setWordWrap(True)
+        self._preview.setMaximumWidth(460)
+        layout.addWidget(self._preview)
+        row = QHBoxLayout()
+        for label, decision, primary in (
+            ("允许一次", "once", True),
+            ("本会话允许此类", "always", False),
+            ("拒绝", "deny", False),
+        ):
+            btn = QPushButton(label)
+            if primary:
+                btn.setObjectName("primary")
+            btn.clicked.connect(lambda _=False, d=decision: self._decide(d))
+            row.addWidget(btn)
+        layout.addLayout(row)
+        self.resize(500, 180)
+
+    def show_request(self, request: dict) -> None:
+        self._request_id = str(request.get("id", ""))
+        self._title.setText(f"{request.get('actor', '?')} 想执行 {request.get('tool', '?')}")
+        preview = str(request.get("preview") or request.get("args_summary") or "")[:400]
+        self._preview.setText(preview)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            geom = screen.availableGeometry()
+            self.move(geom.x() + (geom.width() - self.width()) // 2, geom.y() + geom.height() - self.height() - 48)
+        self.show()
+        self.raise_()
+
+    def _decide(self, decision: str) -> None:
+        req_id = self._request_id
+        self._request_id = ""
+        self.hide()
+        if req_id:
+            self._on_decision(req_id, decision)
+
+
 class DesktopController(QObject):
     """Owns the main window and detached character windows; syncs state + window commands."""
 
@@ -379,6 +455,8 @@ class DesktopController(QObject):
         self._last_state: dict[str, dict] = {}
         self._cmd_read_pos = 0
         self._input_bar = _InputBar(self._submit_text, self._request_interrupt)
+        self._approval_bar = _ApprovalBar(self._answer_approval)
+        self._approval_seen_id = ""
 
         self._sync_windows()
         self._timer = QTimer(self)
@@ -561,8 +639,36 @@ class DesktopController(QObject):
         if changed:
             self._sync_windows()
 
+    def _answer_approval(self, request_id: str, decision: str) -> None:
+        runtime_dir = self._command_path.parent
+        try:
+            (runtime_dir / "agent_approval_result.json").write_text(
+                json.dumps({"id": request_id, "decision": decision}), encoding="utf-8"
+            )
+        except OSError:
+            pass
+        try:
+            (runtime_dir / "agent_approval.json").unlink()
+        except OSError:
+            pass
+        self._approval_seen_id = request_id
+
+    def _check_approval(self) -> None:
+        req_path = self._command_path.parent / "agent_approval.json"
+        try:
+            request = json.loads(req_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(request, dict):
+            return
+        req_id = str(request.get("id", ""))
+        if not req_id or req_id == self._approval_seen_id:
+            return
+        self._approval_bar.show_request(request)
+
     def _tick(self) -> None:
         self._apply_window_commands()
+        self._check_approval()
         try:
             payload = json.loads(self._state_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):

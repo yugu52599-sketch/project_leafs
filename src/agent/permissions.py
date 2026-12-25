@@ -62,6 +62,9 @@ def classify_tool(name: str, args: dict) -> str:
         return "deny" if is_dangerous_command(cmd) else "ask"
     if name in WRITE_TOOLS:
         return "ask"
+    if name == "dispatch_subagent":
+        # Sub-agents' own tool calls pass through the shared gate individually.
+        return "auto"
     return "deny"
 
 

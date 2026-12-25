@@ -166,6 +166,12 @@ class GPTSoVITSSpeaker:
         detail = "；".join(errors) if errors else "未获得任何响应。"
         raise RuntimeError(f"GPT-SoVITS 请求失败：{detail}")
 
+    def synthesize(self, text: str):
+        """Return (float32 float32 ndarray, sample_rate) for one chunk."""
+        audio_bytes = self._request_audio(text)
+        audio_data, sample_rate = sf.read(io.BytesIO(audio_bytes), dtype="float32")
+        return audio_data, int(sample_rate)
+
     def speak(self, text: str) -> None:
         chunks = self._split_text(text) if self._split_text_enabled else [text.strip()]
         for chunk in chunks:

@@ -1,0 +1,156 @@
+"""GPT-SoVITS service lifecycle (on-demand start / idle stop) and voice selection."""
+
+from __future__ import annotations
+
+import socket
+import subprocess
+import time
+from urllib.parse import urlparse
+
+import requests
+
+from src.tts_engine import GPTSoVITSSpeaker
+
+
+def _default_port_open(host: str, port: int) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
+def _vget(voice, key: str, default=None):
+    if isinstance(voice, dict):
+        return voice.get(key, default)
+    return getattr(voice, key, default)
+
+
+class TTSManager:
+    def __init__(self, settings, process_launcher=None, port_checker=None) -> None:
+        self._settings = settings
+        self._process_launcher = process_launcher or self._default_launch
+        self._port_checker = port_checker or _default_port_open
+        self._proc = None
+        self._last_loaded: tuple[str, str] | None = None
+        self._last_activity = time.monotonic()
+
+    # ── service lifecycle ────────────────────────────────────
+    def _url(self) -> str:
+        return (self._settings.gpt_sovits_url or "").rstrip("/")
+
+    def _host_port(self) -> tuple[str, int]:
+        parsed = urlparse(self._url())
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 9880
+        return host, port
+
+    def _default_launch(self, settings):
+        host, port = self._host_port()
+        cmd = [
+            settings.gpt_sovits_runtime_python,
+            "api.py",
+            "-a",
+            host,
+            "-p",
+            str(port),
+            "-s",
+            settings.gpt_sovits_model_pth,
+            "-g",
+            settings.gpt_sovits_model_ckpt,
+            "-dr",
+            settings.gpt_sovits_ref_wav,
+            "-dt",
+            settings.gpt_sovits_prompt_text,
+            "-dl",
+            settings.gpt_sovits_prompt_lang,
+        ]
+        return subprocess.Popen(
+            cmd,
+            cwd=settings.gpt_sovits_api_dir or None,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def ensure_running(self, timeout: float = 90.0) -> bool:
+        host, port = self._host_port()
+        if self._port_checker(host, port):
+            return True
+        if self._settings.tts_provider != "gpt_sovits":
+            return False
+        s = self._settings
+        if not (s.gpt_sovits_api_dir and s.gpt_sovits_runtime_python and s.gpt_sovits_model_pth and s.gpt_sovits_model_ckpt):
+            return False
+        try:
+            self._proc = self._process_launcher(s)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[TTS] 启动 GPT-SoVITS 失败：{exc}")
+            return False
+        deadline = time.monotonic() + max(0.0, timeout)
+        while time.monotonic() < deadline:
+            if self._port_checker(host, port):
+                return True
+            time.sleep(0.1)
+        return False
+
+    def note_activity(self, now: float | None = None) -> None:
+        self._last_activity = time.monotonic() if now is None else now
+
+    def stop_if_idle(self, now: float | None = None) -> bool:
+        s = self._settings
+        if s.tts_keep_alive or s.tts_idle_stop_seconds <= 0:
+            return False
+        if self._proc is None:
+            return False
+        now = time.monotonic() if now is None else now
+        if (now - self._last_activity) < s.tts_idle_stop_seconds:
+            return False
+        try:
+            self._proc.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+        self._proc = None
+        self._last_loaded = None
+        return True
+
+    # ── model weights ────────────────────────────────────────
+    def switch_model(self, gpt_path: str, sovits_path: str) -> bool:
+        if not gpt_path or not sovits_path:
+            return False
+        key = (gpt_path, sovits_path)
+        if key == self._last_loaded:
+            return True
+        try:
+            resp = requests.post(
+                f"{self._url()}/set_model",
+                json={"gpt_model_path": gpt_path, "sovits_model_path": sovits_path},
+                timeout=60,
+            )
+            resp.raise_for_status()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[TTS] 切换语音权重失败：{exc}")
+            return False
+        self._last_loaded = key
+        return True
+
+    # ── voice → speaker ──────────────────────────────────────
+    def speaker_for(self, voice, emotion_ref_dir: str | None = None) -> GPTSoVITSSpeaker | None:
+        if self._settings.tts_provider != "gpt_sovits":
+            return None
+        gs = _vget(voice, "gpt_sovits", None)
+        if not gs:
+            return None
+        if gs.get("gpt_model_path") and gs.get("sovits_model_path"):
+            self.switch_model(gs["gpt_model_path"], gs["sovits_model_path"])
+        s = self._settings
+        speaker = GPTSoVITSSpeaker(
+            url=self._url(),
+            text_lang=s.gpt_sovits_text_lang,
+            prompt_lang=gs.get("prompt_lang") or s.gpt_sovits_prompt_lang,
+            prompt_text=gs.get("prompt_text") or s.gpt_sovits_prompt_text,
+            ref_wav=gs.get("ref_wav") or s.gpt_sovits_ref_wav,
+            speed=s.gpt_sovits_speed,
+            timeout=s.gpt_sovits_timeout,
+            split_text=s.gpt_sovits_split_text,
+        )
+        return speaker

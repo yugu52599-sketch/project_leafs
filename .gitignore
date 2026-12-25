@@ -7,8 +7,7 @@ __pycache__/
 GPT-SoVITS-*/
 NapCat-OneKey/
 characters/*/live2d/
+characters/*/tts/
 docs/mockups/
 .superpowers/
 .ccgui/
-.superpowers/
-characters/*/tts/

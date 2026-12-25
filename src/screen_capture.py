@@ -13,19 +13,6 @@ def _grab_primary_image() -> Image.Image:
         return Image.frombytes("RGB", screenshot.size, screenshot.rgb)
 
 
-def capture_primary_screen(output_path: Path) -> Path:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    image = _grab_primary_image()
-    image.save(output_path.as_posix(), format="PNG")
-    return output_path
-
-
-def image_to_data_url(image_path: Path) -> str:
-    raw = image_path.read_bytes()
-    b64 = b64encode(raw).decode("ascii")
-    return f"data:image/png;base64,{b64}"
-
-
 def _resize_to_max_edge(image: Image.Image, max_edge: int) -> Image.Image:
     w, h = image.size
     longest = max(w, h)

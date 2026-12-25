@@ -1,24 +1,29 @@
 # Project Leaf
 
-**若叶睦 × AI 桌面助手** — Live2D 桌宠 + 语音对话 + 屏幕感知。
+**若叶睦 × AI 桌面助手** — Live2D 桌宠 + 多角色同屏群聊 + 持续屏幕感知 + 可自配 API 的 Agent 工作台。
 
-她是一个运行在 Windows 桌面的 AI 角色，有自己的 Live2D 形象、语音、和记忆。你可以和她说话，她会看到你的屏幕，用若叶睦的语气回应你。
+运行在 Windows 桌面：她有自己的 Live2D 形象、语音、记忆；能一直知道你在做什么，能和同屏的其他角色像真人一样互相接话，也能用工具帮你干活。
 
-另附 QQ 群聊机器人模式，把同一个角色放进群里。
+> 界面风格：纸与庭院（暖白纸底、墨色文字、鼠尾草绿强调、衬线标题；桌宠常态零常驻 UI，右键出文字菜单）。
 
 ---
 
-## 桌面版（核心）
+## 她能做什么
 
-### 她能做到什么
+- **持续屏幕感知**：后台智能心跳（默认每 45 秒，画面变化才调视觉模型）理解「用户正在做什么 / 当下应用 / 关键细节 / 状态倾向」；每轮对话自然带上，聊天时像在旁边看着你；定时话题用你正在做的事开场。右键可随时「暂停/恢复感知」。
+- **文字对话 + 流式语音播报**：输入文字 → 流式回复 → 分句 → GPT-SoVITS 边合成边播；随时可打断。**语音输入（STT）已移除**（打字更好用）。
+- **Live2D 桌宠**：可拖动、可拆出独立窗口；表情/idle 动作联动情绪，口型按音频包络驱动，视线跟随鼠标；支持 Cubism 2 `.moc` 与 Cubism 3/4 `.moc3`。
+- **多角色同屏 + 人类式群聊**：同屏多个角色（并排或拆出独立窗口）；你说话时点名者必答、其他角色「听得到」并自主决定要不要接话（`[PASS]` 机制，带概率与链长上限）；「她们聊聊」支持右键菜单 / 触发词（你们聊聊…）/ 定时自动三入口。
+- **双人格（睦 / Mortis）**：关键词切换（小莫/墨提斯… ↔ 小睦/若叶睦/黄瓜…）；强烈情绪下模型可以把 `<!--mortis-->` 放在回复最开头自行切换（保持到下次睦触发词）。
+- **情绪语音**：按回复情绪切换 normal / excited / cold / doubt 参考音频（`EMOTION_VOICE_ENABLED`）。
+- **角色包**：`characters/<id>/character.json` 统一管理角色卡、世界书、预设、Live2D、语音、触发词、Agent 角色；桌面与 QQ Bot 共用。
+- **API 供应商自由配置**：参考 cc-switch 的 profile 管理（名称 / 协议 `openai_chat` 或 `anthropic_messages` / Base URL / API Key / 模型），对话 / Agent / 视觉 / 摘要分别指派；「测试连接」输出 chat / stream / vision / tools 能力徽章。
+- **Agent 工作模式（默认关闭）**：自研轻量循环（读/写/编辑文件、列目录、grep、PowerShell 命令、网页抓取）+ 权限审批条（写入/命令需确认，编辑显示 diff）+ 审计日志；主角色是主代理，可把子任务派给在场且设为 `sub` 的子代理角色。
+- **记忆防丢失**：每轮会话落盘 `runtime/session_history.json`，崩溃后下次启动自动补摘要；每角色独立记忆。
+- **瘦身**：启动只加载桌宠与配置，不加载 STT，不再自动拉起 GPT-SoVITS（首次播报按需启动，闲置 10 分钟自动停止）；QtWebEngine 减负 flags + 独立 profile。
+- **QQ 群聊机器人（可选）**：OneBot v11 / NapCatQQ；多机位人设从角色包读取，可热切换；群聊上下文、按群记忆摘要、群图片识别直接交主模型。
 
-- **语音对话** — 对着麦克风说话，她用 GPT-SoVITS 语音回答你。支持双语音切换（睦 / Mortis），关键词自动触发。
-- **Live2D 桌宠** — 小巧的桌面窗口（360×500），模型可拖动，有状态指示器告诉你她在听、在想、还是在说。
-- **看到你的屏幕** — 你说"看我在干嘛"，她截图 → 视觉模型理解 → 用角色的语气回应你屏幕上正在发生的事情。
-- **角色扮演** — 她认真扮演若叶睦，有详细角色卡、世界观设定、对话记忆。退出时会把这次聊天的摘要存下来，下次继续。
-- **主动找你说话** — 可配置自动话题，隔一段时间她会自己发起对话。
-
-### 快速开始
+## 快速开始
 
 ```powershell
 # 1. 创建虚拟环境并安装依赖
@@ -26,260 +31,98 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# 2. 准备配置
+# 2. 配置（复制模板后填写，或用图形化启动器）
 copy .env.example .env
+python -m src.launcher      # 图形化配置：供应商 / 角色 / 语音 / 大脑 / Agent 等
+python -m src.app           # 启动桌面版（或双击 start.bat / launch.bat）
+python run_bot.py           # 可选：启动 QQ Bot（需先开 NapCatQQ）
 ```
 
-编辑 `.env`，最低限度填写：
-
-```ini
-OPENAI_API_KEY=sk-xxx          # LLM API 密钥
-OPENAI_BASE_URL=https://api.deepseek.com
-OPENAI_MODEL=deepseek-v4-pro
-```
-
-然后启动：
-
-```powershell
-python -m src.app
-```
-
-或者用图形化配置界面（可视化编辑 `.env`）：
-
-```powershell
-python -m src.launcher
-```
-
-### 她怎么运作的
-
-```
-你说话 → 麦克风录音 → STT 转文字
-    ↓
-截屏? ← 你的话里有"屏幕""在看什么"等关键词
-    ↓
-LLM（角色卡 + 世界书 + 记忆 + 你的话 + 屏幕描述）
-    ↓
-回复清洗（去思考块/动作描写/格式标签）
-    ↓
-TTS 语音播报 ← Live2D 窗口同步状态
-```
-
-### 配置参考
-
-```ini
-# ── LLM ──
-OPENAI_API_KEY=sk-xxx
-OPENAI_BASE_URL=https://api.deepseek.com
-OPENAI_MODEL=deepseek-v4-pro
-
-# ── 语音识别 ──
-STT_PROVIDER=faster_whisper          # faster_whisper | vosk | openai
-FASTER_WHISPER_MODEL_SIZE=medium     # tiny/base/small/medium/large-v3
-FASTER_WHISPER_DEVICE=cuda           # cpu | cuda
-FASTER_WHISPER_COMPUTE_TYPE=float16  # int8 | float16
-
-# ── 语音合成 ──
-TTS_ENABLED=true
-TTS_PROVIDER=gpt_sovits              # gpt_sovits | pyttsx3
-GPT_SOVITS_URL=http://127.0.0.1:9880
-GPT_SOVITS_REF_WAV=若叶睦\参考音频.wav
-GPT_SOVITS_PROMPT_TEXT=参考文本
-GPT_SOVITS_PROMPT_LANG=ja
-GPT_SOVITS_SPEED=1.0
-
-# Mortis 独立语音（不配则复用睦的设置）
-MORTIS_REF_WAV=墨提斯\参考音频.wav
-MORTIS_PROMPT_TEXT=参考文本
-MORTIS_PROMPT_LANG=ja
-
-# ── 音频输入 ──
-AUDIO_INPUT_DEVICE_INDEX=-1          # 麦克风设备索引（-1=默认）
-AUTO_VOICE_TRIGGER=false             # true=说话自动录音
-VOICE_TRIGGER_THRESHOLD=0.008
-VOICE_SILENCE_THRESHOLD=0.004
-VOICE_SILENCE_SECONDS=1.0
-
-# ── Live2D ──
-ENABLE_DESKTOP_UI=true
-L2D_MODEL_PATH=338_casual-2023\model.json
-L2D_WINDOW_WIDTH=360
-L2D_WINDOW_HEIGHT=500
-
-# ── 角色设定（优先级：角色卡 > 预设 > 世界书 > SYSTEM_PROMPT）──
-ROLE_CARD_PATH=role_card.json
-PRESET_JSON_PATH=梦鲸思客V3-0605.json
-WORLD_BOOK_PATH=world_book_ave_mujica_2025.json
-SYSTEM_PROMPT=在不违背角色卡与设定的前提下，请用自然口语化中文回复...
-
-# ── 屏幕感知 ──
-ENABLE_SCREEN_CONTEXT=true
-SCREEN_VISION_API_KEY=sk-xxx         # 千问 DashScope
-SCREEN_VISION_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-SCREEN_VISION_MODEL=qwen-vl-plus
-
-# ── 记忆与主动话题 ──
-MEMORY_TURNS=40
-AUTO_TOPIC_ENABLED=true
-AUTO_TOPIC_INTERVAL_SECONDS=50
-```
-
-### 双人格
-
-对话中说出特定关键词，她会自动切换语气：
-
-| 人格 | 触发词 | 风格 |
-|---|---|---|
-| 睦（默认） | 小睦、若叶睦、mutsumi、黄瓜 | 轻声、温柔、常用省略号…… |
-| Mortis | 小莫、墨提斯、mortis、换莫 | 心直口快、小孩式直白、碎句重复 |
+最低配置：在 `.env` 或启动器「大脑 → 供应商」里填你的 API（如 DeepSeek：`https://api.deepseek.com`、模型 `deepseek-flash`）。
 
 ### 操作方式
 
 | 操作 | 怎么做 |
 |---|---|
-| 文字输入 | 控制台输入 `t 你的话`，或桌面窗口底部输入栏 |
-| 语音输入 | 手动模式下输入任意非 `t`/`q` 的文本触发录音 |
-| 自动语音 | 设 `AUTO_VOICE_TRIGGER=true`，说话自动录 |
-| 退出 | 手动模式输入 `q`，自动模式 `Ctrl+C` |
+| 文字输入 | 桌宠右键「打字输入」弹出输入栏；或控制台直接输入文字 |
+| 她们聊聊 | 右键菜单「她们聊聊」，或说「你们聊聊 / 你们说说话」；到定时间隔也会自动开始 |
+| 拆出窗口 | 右键任意角色 →「拆出窗口」/「收回窗口」 |
+| 暂停感知 | 右键「暂停/恢复感知」 |
+| 让她帮忙 | 输入 `/w 任务`（需先在启动器「大脑 → Agent」启用 Agent）；写文件/命令前弹审批条 |
+| 打断 | 播报中右键/输入栏按钮变「停止」，或输入新文字 |
+| 退出 | 右键「退出」，或控制台 `q` |
 
-### 文件结构
+## 她怎么运作
 
 ```
-src/
-  app.py               # 主循环
-  config.py            # 配置加载 + system prompt 合成
-  personality.py       # 双人格逻辑
-  llm_client.py        # LLM API 封装
-  memory_manager.py    # 对话记忆管理
-  tts_engine.py        # TTS 引擎
-  audio_io.py          # 麦克风录音
-  stt_faster_whisper.py / stt_vosk.py / stt_openai.py
-  screen_capture.py    # 截屏
-  screen_describer.py  # 视觉模型
-  desktop_ui.py        # Live2D 桌面窗口
-  launcher.py          # 图形化配置界面
-  memory_ui.py         # 记忆管理面板
-
-  bot/                 # QQ 机器人（可选扩展）
-    qq_bot.py
-    ws_handler.py
-    onebot_parser.py
-    trigger_detector.py
-    message_handler.py
-    reply_formatter.py
-    rate_limiter.py
+你打字 → 共享对话流（所有在场角色都能听到）
+           ↓
+   点名路由 + [PASS] 接话 + 定时自聊 / 「你们聊聊」
+           ↓
+   每个角色：角色卡 + 干净预设 + 世界书 + 自己的记忆 + 持续屏幕感知
+           ↓
+   ChatClient / AnthropicClient（按供应商 profile）流式回复
+           ↓
+   StreamSanitizer → SentenceSplitter → GPT-SoVITS 分句预取播报（可打断）
+           ↓
+   状态/情绪 → Live2D 表情/动作/口型 · 窗口状态
 ```
 
-### 角色卡
+## 配置参考
 
-桌面版使用 `role_card.json`（若叶睦，含 Mortis 双状态、与用户的亲密关系线）。角色卡为最高优先级设定，预设和世界书作为辅助参考。
-
-世界书支持两种格式：纯文本 `{"content": "..."}` 和分段 `{"sections": [...]}`。
-
----
-
-## QQ 群聊机器人（可选扩展）
-
-将若叶睦放进 QQ 群，让她和群友聊天。
-
-### 与桌面版的区别
-
-- 使用独立角色卡 `role_card_bot.json`（群聊人设，无亲密关系线）
-- 使用独立记忆文件 `runtime/bot_memory.json`（按群分组保存）
-- 会持续旁听群聊：没触发 Bot 的消息也会进入每群的消息日志，回复/插话时带上最近上下文
-- 支持群图片识别：图片会下载并直接传给支持视觉的主模型（如 deepseek-flash）
-- 不依赖音频设备，纯文字交互
-- 桌面版和 Bot 可以同时运行
-
-### 前置准备
-
-1. 下载 [NapCatQQ 一键包](https://github.com/NapNeko/NapCatQQ/releases/latest)（`NapCat.Shell.Windows.OneKey.zip`）
-2. 解压，运行 `NapCatInstaller.exe`，等待自动安装完成
-3. 进入生成的 `NapCat.XXXX.Shell` 目录，双击 `napcat.bat`
-4. 浏览器打开 `http://127.0.0.1:6099/webui?token=napcat`（实际 token 见 `config/webui.json`）
-5. 扫码登录 QQ（建议用小号）
-6. 网络配置 → 新建 **WebSocket 客户端** → 地址 `ws://127.0.0.1:3001` → 启用
-
-### 启动
-
-```powershell
-python run_bot.py
-```
-
-看到 `✓ NapCatQQ 已连接` 即成功。
-
-### Bot 配置
+所有键见 `.env.example`（与 `src/config_schema.py` 保持同步），启动器 8 页（总览 / 角色 / 语音 / 大脑 / 桌面 / 记忆 / Bot / 系统）按 schema 生成。要点：
 
 ```ini
-# 连接
-QQ_BOT_WS_URL=ws://127.0.0.1:3001
+# LLM（或改用启动器里的供应商 profile，存 runtime/providers.json）
+OPENAI_API_KEY=sk-xxx
+OPENAI_BASE_URL=https://api.deepseek.com
+OPENAI_MODEL=deepseek-flash
+LLM_REASONING_EFFORT=none          # 语音对话建议关闭思考降低首字延迟
 
-# 触发方式（可独立开关）
-QQ_BOT_TRIGGER_MENTION=true        # @提及
-QQ_BOT_TRIGGER_KEYWORD=true        # 消息中含角色名
-QQ_BOT_TRIGGER_REPLY=true          # 有人回复 bot 的消息
+# 同屏角色与互聊
+ACTIVE_CHARACTERS=mutsumi          # 逗号分隔，第一个是主角色；可加 sakiko 等
+SCREEN_AWARENESS_ENABLED=true
+SCREEN_AWARENESS_INTERVAL_SECONDS=45
+GROUP_CHIME_PROBABILITY=0.35
+GROUP_MAX_CHIME_CHAIN=2
 
-# 自动回话（无需 @）
-QQ_BOT_AUTO_REPLY_ENABLED=true
-QQ_BOT_AUTO_REPLY_MODE=continuous  # chance=概率接话 / continuous=连续聊天
-QQ_BOT_AUTO_REPLY_PROBABILITY=0.5  # 仅 chance 模式使用
-QQ_BOT_AUTO_REPLY_COOLDOWN=5       # 同群两次自动接话最小间隔（秒）
+# 语音（仅输出）
+TTS_PROVIDER=gpt_sovits            # 或 pyttsx3
+GPT_SOVITS_URL=http://127.0.0.1:9880
+EMOTION_VOICE_ENABLED=true
+TTS_IDLE_STOP_SECONDS=600          # 闲置自动停 TTS 服务；0=不停
 
-# 自动插话
-QQ_BOT_AUTO_CHIME_ENABLED=true
-QQ_BOT_AUTO_CHIME_THRESHOLD=12     # 攒 N 条消息后考虑插话
-QQ_BOT_AUTO_CHIME_PROBABILITY=0.2  # 命中概率
-
-# 群聊上下文与记忆
-QQ_BOT_GROUP_LOG_SIZE=40           # 每群保留的最近消息条数
-QQ_BOT_CONTEXT_MESSAGES=15         # 回复时额外带给 LLM 的最近消息条数
-QQ_BOT_MEMORY_SUMMARY_INTERVAL_SECONDS=600  # 每隔多久压缩一次群聊摘要
-QQ_BOT_MEMORY_SUMMARY_MIN_MESSAGES=20       # 至少积累多少条新消息才摘要
-
-# 群图片识别
-QQ_BOT_IMAGE_ENABLED=true          # 识别群里发送的图片
-QQ_BOT_IMAGE_MAX_COUNT=2           # 每条消息最多传给模型的图片数（1-4）
-
-# 速率限制
-QQ_BOT_GROUP_COOLDOWN=2.0          # 同群最小间隔（秒）
-QQ_BOT_GLOBAL_RPM=30               # 全局每分钟最大 LLM 请求
-
-# 人设（二选一）
-QQ_BOT_ROLE_CARD_PATH=role_card_bot.json   # 角色卡
-# QQ_BOT_SYSTEM_PROMPT=...                  # 或直接写，优先于角色卡
-
-# 回复控制
-QQ_BOT_MAX_REPLY_LENGTH=2000
-MEMORY_TURNS=40
+# Agent（默认关闭）
+AGENT_ENABLED=false
+AGENT_REQUIRE_APPROVAL=true
 ```
 
-### 触发示意
+已移除的旧键（`STT_PROVIDER`、`FASTER_WHISPER_*`、`SCREEN_VISION_*`、`AUTO_VOICE_TRIGGER`、`VOICE_*` 等）会被安静忽略。
 
-| 场景 | 触发方式 |
-|---|---|
-| "@睦 今天过得怎么样" | @提及 |
-| "若叶睦刚才说的有意思" | 关键词 |
-| 回复 bot 的消息追问 | 回复链 |
-| 没 @ 也没叫名字，话题适合接话 | 自动回话（continuous 模式每条都判断，不适合回 `[PASS]`） |
-| 群聊攒够 12 条，概率命中 | 自动插话 |
+## 角色包与版权
 
----
+- `characters/<id>/character.json` 是唯一事实来源，说明见 `characters/README.md`。
+- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重等素材仅限个人学习使用，请勿公开传播或商用**；这些目录不进 git、不进分享包。
+- 模型下载：`python scripts/fetch_character_model.py --character sakiko`（拉取社区镜像的 341 祥子模型到 `characters/sakiko/live2d/`，仅个人使用）。
 
-## 常见问题
+## 分享给朋友
 
-**角色总是提到同一种植物/话题**
-已修复。角色卡中减少了单一话题的描述并添加了多样化指令。如仍出现，重启后生效。
+```powershell
+python scripts/prepare_share.py --out ../project_leaf_share
+```
 
-**Mortis 说话太凶/太硬**
-已调整 Mortis 说话风格为"小孩式直白"：碎句、重复、心直口快但不带恶意。
+生成的分享包**不含** `.env`、`runtime/`（记忆/密钥）、模型与语音权重；对方按 `README-分享.md` 首次配置即可。
 
-**桌面端屏幕感知不工作**
-DeepSeek 不支持图像输入，需单独配置视觉模型。`.env` 中 `SCREEN_VISION_*` 使用了千问 DashScope。
+## 自检命令
 
-**Bot 连接后立刻断开**
-确认 NapCatQQ WebUI 中配置的是「WebSocket 客户端」而非服务器，地址 `ws://127.0.0.1:3001`。
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v   # 全部单测
+.\.venv\Scripts\python.exe scripts/persona_eval.py            # 人设探针评测（调用真实 API）
+```
 
-**Bot 自动插话不触发**
-查看控制台 `[插话]` 日志确认缓冲进度。可临时降低 `QQ_BOT_AUTO_CHIME_THRESHOLD` 测试。
+## QQ 群聊机器人（可选）
 
-**GPT-SoVITS 连接失败**
-本地 API 未启动或端口被占。确认 GPT-SoVITS 已启动且 `GPT_SOVITS_URL` 正确。
+- 前置：NapCatQQ（`NapCat-OneKey/`）配置 **WebSocket 客户端** 连接到 `ws://127.0.0.1:3001`，登录小号。
+- 启动 `run_bot.py`，看到 `NapCatQQ 已连接` 即成功。
+- 人设来自 `characters/*/character.json` 的 `bot` 段，可在启动器「Bot」页切换（热生效）。
+- 触发：@提及 / 关键词 / 回复链；自动回话（continuous / chance）、自动插话、群图片识别、速率限制、按群记忆摘要均在 `.env.example` 的 `QQ_BOT_*` 配置。

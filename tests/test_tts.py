@@ -118,8 +118,14 @@ class TTSManagerTests(unittest.TestCase):
 
     def test_stop_if_idle(self):
         proc = FakeProc()
-        m = TTSManager(_settings(), process_launcher=lambda s: proc, port_checker=lambda h, p: True)
-        m.ensure_running()
+        state = {"open": False}
+
+        def launcher(s):
+            state["open"] = True
+            return proc
+
+        m = TTSManager(_settings(), process_launcher=launcher, port_checker=lambda h, p: state["open"])
+        self.assertTrue(m.ensure_running(timeout=2.0))
         m.note_activity(now=1000.0)
         self.assertFalse(m.stop_if_idle(now=1500.0))
         self.assertFalse(proc.terminated)
@@ -128,12 +134,18 @@ class TTSManagerTests(unittest.TestCase):
 
     def test_keep_alive_never_stops(self):
         proc = FakeProc()
+        state = {"open": False}
+
+        def launcher(s):
+            state["open"] = True
+            return proc
+
         m = TTSManager(
             _settings(tts_keep_alive=True),
-            process_launcher=lambda s: proc,
-            port_checker=lambda h, p: True,
+            process_launcher=launcher,
+            port_checker=lambda h, p: state["open"],
         )
-        m.ensure_running()
+        self.assertTrue(m.ensure_running(timeout=2.0))
         m.note_activity(now=0.0)
         self.assertFalse(m.stop_if_idle(now=100000.0))
         self.assertFalse(proc.terminated)

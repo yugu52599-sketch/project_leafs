@@ -10,6 +10,15 @@ from src.tts_engine import GPTSoVITSSpeaker
 from src.tts_manager import TTSManager
 
 
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _abs_path(rel: str) -> str:
+    return str((_ROOT / rel).resolve())
+
+
 def _wav_bytes(seconds=1.0, sr=16000):
     buf = io.BytesIO()
     sf.write(buf, np.zeros(int(seconds * sr), dtype="float32"), sr, format="WAV")
@@ -106,7 +115,7 @@ class TTSManagerTests(unittest.TestCase):
             self.assertTrue(post.call_args.args[0].endswith("/set_model"))
             self.assertEqual(
                 post.call_args.kwargs["json"],
-                {"gpt_model_path": "a.pth", "sovits_model_path": "a.ckpt"},
+                {"gpt_model_path": _abs_path("a.pth"), "sovits_model_path": _abs_path("a.ckpt")},
             )
             self.assertTrue(m.switch_model("b.pth", "b.ckpt"))
             self.assertEqual(post.call_count, 2)
@@ -165,7 +174,7 @@ class TTSManagerTests(unittest.TestCase):
         with mock.patch("requests.post", return_value=FakeResp()):
             sp = m.speaker_for(voice)
         self.assertIsInstance(sp, GPTSoVITSSpeaker)
-        self.assertEqual(sp._ref_wav, "voice/x.wav")
+        self.assertEqual(sp._ref_wav, _abs_path("voice/x.wav"))
         self.assertEqual(sp._prompt_text, "hello")
         self.assertIsNone(m.speaker_for({"id": "sakiko", "gpt_sovits": None}))
 
@@ -184,7 +193,7 @@ class TTSManagerTests(unittest.TestCase):
             m.speaker_for(mortis)
             m.speaker_for(mortis)
         self.assertEqual(post.call_count, 2)
-        self.assertEqual(post.call_args_list[1].kwargs["json"]["gpt_model_path"], "b.pth")
+        self.assertEqual(post.call_args_list[1].kwargs["json"]["gpt_model_path"], _abs_path("b.pth"))
 
 
 if __name__ == "__main__":

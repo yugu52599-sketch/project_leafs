@@ -86,8 +86,8 @@
           "mizuho"
         ],
         "gpt_sovits": {
-          "gpt_model_path": "若叶睦/Mujica_若葉睦_v2pp.pth",
-          "sovits_model_path": "若叶睦/Mujica_若葉睦_v2pp.ckpt",
+          "gpt_model_path": "若叶睦/Mujica_若葉睦_v2pp.ckpt",
+          "sovits_model_path": "若叶睦/Mujica_若葉睦_v2pp.pth",
           "ref_wav": "若叶睦/ごめんなさい。バンド壊して、ギター下手で、ずっと謝りたかった.wav",
           "prompt_text": "ごめんなさい。バンド壊して、ギター下手で、ずっと謝りたかった",
           "prompt_lang": "ja"
@@ -127,8 +127,8 @@
           "morti"
         ],
         "gpt_sovits": {
-          "gpt_model_path": "墨提斯/Mujica_Mortis_v2pp.pth",
-          "sovits_model_path": "墨提斯/Mujica_Mortis_v2pp.ckpt",
+          "gpt_model_path": "墨提斯/Mujica_Mortis_v2pp.ckpt",
+          "sovits_model_path": "墨提斯/Mujica_Mortis_v2pp.pth",
           "ref_wav": "墨提斯/(A)なんで？解散なんて話になってなかったじゃない、どうしてそうなるの？.wav",
           "prompt_text": "なんで？解散なんて話になってなかったじゃない、どうしてそうなるの？",
           "prompt_lang": "ja"

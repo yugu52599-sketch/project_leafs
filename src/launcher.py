@@ -614,29 +614,81 @@ class Launcher(QMainWindow):
 
     def _on_preview_voice(self, pack, voice) -> None:
         import threading
+        import time as _time
+
+        from PySide6.QtCore import QTimer
+
+        def set_status(msg: str) -> None:
+            try:
+                QTimer.singleShot(0, self, lambda m=msg: self._status_label.setText(m))
+            except Exception:  # noqa: BLE001
+                pass
 
         def worker() -> None:
             try:
                 import sounddevice as sd
+                from src.tts_manager import TTSManager
 
-                from src.tts_engine import GPTSoVITSSpeaker
-
-                gs = voice.gpt_sovits or {}
-                speaker = GPTSoVITSSpeaker(
-                    url=self._env.get("GPT_SOVITS_URL", "http://127.0.0.1:9880"),
-                    text_lang=self._env.get("GPT_SOVITS_TEXT_LANG", "zh"),
-                    prompt_lang=gs.get("prompt_lang", "ja"),
-                    prompt_text=gs.get("prompt_text", ""),
-                    ref_wav=gs.get("ref_wav", ""),
-                    timeout=60,
-                )
+                settings = self._tts_settings()
+                manager = TTSManager(settings)
+                set_status("试听：正在确认 GPT-SoVITS 语音服务…")
+                t0 = _time.monotonic()
+                if not manager.ensure_running(timeout=120.0):
+                    msg = (
+                        "试听失败：GPT-SoVITS 未运行且无法自动启动。"
+                        "请在「语音」页检查 GPT_SOVITS_API_DIR / RUNTIME_PYTHON / MODEL_PTH / MODEL_CKPT 配置，或手动启动服务。"
+                    )
+                    print(f"[试听] {msg}")
+                    set_status(msg)
+                    return
+                took = _time.monotonic() - t0
+                if took > 2.0:
+                    set_status(f"试听：GPT-SoVITS 已启动（{took:.0f}s），正在合成…")
+                speaker = manager.speaker_for(voice)
+                if speaker is None:
+                    set_status("试听失败：当前合成引擎不是 gpt_sovits，或该角色未配置语音权重")
+                    return
                 data, sr = speaker.synthesize(f"你好，我是{pack.name}。")
+                set_status(f"试听：正在播放「{pack.name}」…")
                 sd.play(data, sr)
                 sd.wait()
+                set_status(f"试听完成：「{pack.name}」")
             except Exception as exc:  # noqa: BLE001
-                print(f"[试听] 失败：{exc}")
+                msg = str(exc)
+                if len(msg) > 140:
+                    msg = msg[:140] + "…"
+                print(f"[试听] 失败：{msg}")
+                set_status(f"试听失败：{msg}")
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _tts_settings(self):
+        from types import SimpleNamespace
+
+        from src.config import _to_bool, _to_float, _to_int
+
+        env = self._env
+
+        def g(key: str, default: str = "") -> str:
+            return (env.get(key) or default).strip()
+
+        return SimpleNamespace(
+            tts_provider=g("TTS_PROVIDER", "gpt_sovits").lower(),
+            gpt_sovits_url=g("GPT_SOVITS_URL", "http://127.0.0.1:9880"),
+            gpt_sovits_text_lang=g("GPT_SOVITS_TEXT_LANG", "zh"),
+            gpt_sovits_prompt_lang=g("GPT_SOVITS_PROMPT_LANG", "ja"),
+            gpt_sovits_prompt_text=g("GPT_SOVITS_PROMPT_TEXT", ""),
+            gpt_sovits_ref_wav=g("GPT_SOVITS_REF_WAV", ""),
+            gpt_sovits_speed=_to_float(g("GPT_SOVITS_SPEED", "1.0"), 1.0),
+            gpt_sovits_timeout=max(10, _to_int(g("GPT_SOVITS_TIMEOUT", "180"), 180)),
+            gpt_sovits_split_text=_to_bool(g("GPT_SOVITS_SPLIT_TEXT", "false")),
+            gpt_sovits_api_dir=g("GPT_SOVITS_API_DIR", ""),
+            gpt_sovits_runtime_python=g("GPT_SOVITS_RUNTIME_PYTHON", ""),
+            gpt_sovits_model_pth=g("GPT_SOVITS_MODEL_PTH", ""),
+            gpt_sovits_model_ckpt=g("GPT_SOVITS_MODEL_CKPT", ""),
+            tts_keep_alive=True,
+            tts_idle_stop_seconds=0,
+        )
 
     def _on_test_profile(self) -> None:
         prof = self._current_profile()

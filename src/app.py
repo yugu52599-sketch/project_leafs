@@ -305,7 +305,9 @@ def main() -> None:
         speaker = None
         if settings.tts_enabled and settings.tts_provider == "gpt_sovits":
             tts_manager.note_activity()
-            tts_manager.ensure_running(timeout=30.0)
+            if not tts_manager.ensure_running(timeout=90.0):
+                print("[TTS] GPT-SoVITS 未就绪，本次只输出文字。")
+                return None, voice.id
             speaker = tts_manager.speaker_for(voice)
         elif settings.tts_enabled and settings.tts_provider == "pyttsx3":
             try:

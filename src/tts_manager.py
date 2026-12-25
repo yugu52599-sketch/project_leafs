@@ -5,6 +5,7 @@ from __future__ import annotations
 import socket
 import subprocess
 import time
+from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
@@ -18,6 +19,19 @@ def _default_port_open(host: str, port: int) -> bool:
             return True
     except OSError:
         return False
+
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _abs(path: str) -> str:
+    """Resolve a project-relative path to an absolute path (GPT-SoVITS server runs in another cwd)."""
+    if not path:
+        return ""
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        p = (_PROJECT_ROOT / p).resolve()
+    return str(p)
 
 
 def _vget(voice, key: str, default=None):
@@ -47,19 +61,20 @@ class TTSManager:
 
     def _default_launch(self, settings):
         host, port = self._host_port()
+        api_dir = _abs(settings.gpt_sovits_api_dir)
         cmd = [
-            settings.gpt_sovits_runtime_python,
+            _abs(settings.gpt_sovits_runtime_python),
             "api.py",
             "-a",
             host,
             "-p",
             str(port),
             "-s",
-            settings.gpt_sovits_model_pth,
+            _abs(settings.gpt_sovits_model_pth),
             "-g",
-            settings.gpt_sovits_model_ckpt,
+            _abs(settings.gpt_sovits_model_ckpt),
             "-dr",
-            settings.gpt_sovits_ref_wav,
+            _abs(settings.gpt_sovits_ref_wav),
             "-dt",
             settings.gpt_sovits_prompt_text,
             "-dl",
@@ -67,7 +82,7 @@ class TTSManager:
         ]
         return subprocess.Popen(
             cmd,
-            cwd=settings.gpt_sovits_api_dir or None,
+            cwd=api_dir or None,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -117,6 +132,8 @@ class TTSManager:
     def switch_model(self, gpt_path: str, sovits_path: str) -> bool:
         if not gpt_path or not sovits_path:
             return False
+        gpt_path = _abs(gpt_path)
+        sovits_path = _abs(sovits_path)
         key = (gpt_path, sovits_path)
         if key == self._last_loaded:
             return True
@@ -128,7 +145,12 @@ class TTSManager:
             )
             resp.raise_for_status()
         except Exception as exc:  # noqa: BLE001
-            print(f"[TTS] 切换语音权重失败：{exc}")
+            detail = ""
+            try:
+                detail = f" | {resp.text[:200]}"
+            except Exception:  # noqa: BLE001
+                pass
+            print(f"[TTS] 切换语音权重失败：{exc}{detail}")
             return False
         self._last_loaded = key
         return True
@@ -148,7 +170,7 @@ class TTSManager:
             text_lang=s.gpt_sovits_text_lang,
             prompt_lang=gs.get("prompt_lang") or s.gpt_sovits_prompt_lang,
             prompt_text=gs.get("prompt_text") or s.gpt_sovits_prompt_text,
-            ref_wav=gs.get("ref_wav") or s.gpt_sovits_ref_wav,
+            ref_wav=_abs(gs.get("ref_wav") or s.gpt_sovits_ref_wav),
             speed=s.gpt_sovits_speed,
             timeout=s.gpt_sovits_timeout,
             split_text=s.gpt_sovits_split_text,

@@ -7,6 +7,7 @@ from src import config
 
 BASE_ENV = {
     "OPENAI_API_KEY": "sk-test",
+    "ACTIVE_CHARACTERS": "",
     "OPENAI_BASE_URL": "https://api.deepseek.com",
     "OPENAI_MODEL": "deepseek-flash",
     "ROLE_CARD_PATH": "",

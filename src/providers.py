@@ -91,8 +91,19 @@ class ProviderStore:
             "profiles": [asdict(p) for p in self._profiles],
         }
         tmp = self._path.with_name(self._path.name + ".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, self._path)
+        # providers.json holds API keys: create the temp file owner-only (0o600)
+        # and replace atomically.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            fd = os.open(tmp, flags, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp, self._path)
+        except OSError:
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, self._path)
 
     def profiles(self) -> list[ProviderProfile]:
         return list(self._profiles)

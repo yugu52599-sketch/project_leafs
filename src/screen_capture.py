@@ -56,7 +56,7 @@ def capture_screen_data_url(
 
 def dhash(image: Image.Image, hash_size: int = 8) -> int:
     gray = image.convert("L").resize((hash_size + 1, hash_size), Image.LANCZOS)
-    pixels = list(gray.getdata())
+    pixels = list(gray.tobytes())
     bits = 0
     for row in range(hash_size):
         base = row * (hash_size + 1)

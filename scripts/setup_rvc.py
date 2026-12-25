@@ -197,16 +197,17 @@ def self_check(rvc_dir: Path) -> bool:
         return False
     code = (
         "import sys, os\n"
-        f"sys.path.insert(0, r'{rvc_dir}')\n"
-        f"os.chdir(r'{rvc_dir}')\n"
-        "os.environ.setdefault('rmvpe_root', os.path.join(os.getcwd(), 'assets', 'rmvpe'))\n"
-        "os.environ.setdefault('weight_root', os.path.join(os.getcwd(), 'assets', 'weights'))\n"
+        "rvc_dir = sys.argv[1]\n"
+        "sys.path.insert(0, rvc_dir)\n"
+        "os.chdir(rvc_dir)\n"
+        "os.environ.setdefault('rmvpe_root', os.path.join(rvc_dir, 'assets', 'rmvpe'))\n"
+        "os.environ.setdefault('weight_root', os.path.join(rvc_dir, 'assets', 'weights'))\n"
         "import torch\n"
         "print('torch', torch.__version__, 'cuda', torch.cuda.is_available())\n"
         "import configs.config, infer.vc.modules\n"
         "print('rvc imports ok')\n"
     )
-    proc = subprocess.run([str(py), "-c", code], capture_output=True, text=True)
+    proc = subprocess.run([str(py), "-c", code, str(rvc_dir)], capture_output=True, text=True)
     out = (proc.stdout or "").strip()
     err = (proc.stderr or "").strip()
     if out:

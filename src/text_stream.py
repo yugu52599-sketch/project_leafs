@@ -152,7 +152,7 @@ class StreamSanitizer:
                 self._prefix_buf = ""
                 self._line_start = False
                 return
-            if ch in "<（(*" or len(self._prefix_buf) >= 12:
+            if ch in "<（(*，。！？!?…~～" or len(self._prefix_buf) >= 12:
                 # A speaker prefix cannot contain these / be this long: flush and
                 # let the normal handler process this character.
                 if self._prefix_buf:

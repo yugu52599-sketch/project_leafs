@@ -26,6 +26,13 @@
         "display_name": "祥子",
         "default": true,
         "trigger_keywords": [],
+        "gpt_sovits": {
+          "gpt_model_path": "characters/sakiko/tts/sakiko/Mujica_豊川祥子_白_v2pp.ckpt",
+          "sovits_model_path": "characters/sakiko/tts/sakiko/Mujica_豊川祥子_白_v2pp.pth",
+          "ref_wav": "characters/sakiko/tts/sakiko/(A)あなたと空を見上げるのは、いつも夏でしたわね.wav",
+          "prompt_text": "あなたと空を見上げるのは、いつも夏でしたわね",
+          "prompt_lang": "ja"
+        },
         "rvc": {
           "model_path": "characters/sakiko/rvc/sakiko.pth",
           "index_path": "characters/sakiko/rvc/sakiko.index",

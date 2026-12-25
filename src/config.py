@@ -29,9 +29,6 @@ class Settings:
     tts_provider: str
     gpt_sovits_url: str
     gpt_sovits_text_lang: str
-    gpt_sovits_prompt_lang: str
-    gpt_sovits_prompt_text: str
-    gpt_sovits_ref_wav: str
     gpt_sovits_speed: float
     gpt_sovits_timeout: int
     gpt_sovits_split_text: bool
@@ -39,9 +36,6 @@ class Settings:
     gpt_sovits_runtime_python: str
     gpt_sovits_model_pth: str
     gpt_sovits_model_ckpt: str
-    mortis_ref_wav: str
-    mortis_prompt_text: str
-    mortis_prompt_lang: str
     emotion_voice_enabled: bool
     tts_idle_stop_seconds: int
     tts_keep_alive: bool
@@ -297,18 +291,6 @@ def load_settings() -> Settings:
     if gpt_sovits_url and not gpt_sovits_url.lower().startswith(("http://", "https://")):
         gpt_sovits_url = f"http://{gpt_sovits_url}"
     gpt_sovits_url = gpt_sovits_url.rstrip("/")
-    gpt_sovits_ref_wav = _resolve_optional_file_path(
-        os.getenv("GPT_SOVITS_REF_WAV", "").strip(),
-        project_root,
-        "GPT_SOVITS_REF_WAV",
-    )
-    mortis_ref_wav = _resolve_optional_file_path(
-        os.getenv("MORTIS_REF_WAV", "").strip(),
-        project_root,
-        "MORTIS_REF_WAV",
-    )
-    mortis_prompt_text = os.getenv("MORTIS_PROMPT_TEXT", "").strip()
-    mortis_prompt_lang = os.getenv("MORTIS_PROMPT_LANG", "ja").strip()
     default_l2d_model = "characters/mutsumi/live2d/338_casual-2023/model.json"
     l2d_model_path = _resolve_optional_file_path(
         os.getenv("L2D_MODEL_PATH", default_l2d_model).strip(),
@@ -336,9 +318,6 @@ def load_settings() -> Settings:
         tts_provider=tts_provider,
         gpt_sovits_url=gpt_sovits_url,
         gpt_sovits_text_lang=os.getenv("GPT_SOVITS_TEXT_LANG", "zh").strip(),
-        gpt_sovits_prompt_lang=os.getenv("GPT_SOVITS_PROMPT_LANG", "").strip(),
-        gpt_sovits_prompt_text=os.getenv("GPT_SOVITS_PROMPT_TEXT", "").strip(),
-        gpt_sovits_ref_wav=gpt_sovits_ref_wav,
         gpt_sovits_speed=float(os.getenv("GPT_SOVITS_SPEED", "1.0")),
         gpt_sovits_timeout=max(10, int(os.getenv("GPT_SOVITS_TIMEOUT", "180"))),
         gpt_sovits_split_text=_to_bool(os.getenv("GPT_SOVITS_SPLIT_TEXT", "false")),
@@ -346,9 +325,6 @@ def load_settings() -> Settings:
         gpt_sovits_runtime_python=os.getenv("GPT_SOVITS_RUNTIME_PYTHON", "").strip(),
         gpt_sovits_model_pth=os.getenv("GPT_SOVITS_MODEL_PTH", "").strip(),
         gpt_sovits_model_ckpt=os.getenv("GPT_SOVITS_MODEL_CKPT", "").strip(),
-        mortis_ref_wav=mortis_ref_wav,
-        mortis_prompt_text=mortis_prompt_text,
-        mortis_prompt_lang=mortis_prompt_lang,
         emotion_voice_enabled=_to_bool(os.getenv("EMOTION_VOICE_ENABLED", "true")),
         tts_idle_stop_seconds=max(0, int(os.getenv("TTS_IDLE_STOP_SECONDS", "600"))),
         tts_keep_alive=_to_bool(os.getenv("TTS_KEEP_ALIVE", "false")),

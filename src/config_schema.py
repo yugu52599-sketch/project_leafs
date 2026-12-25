@@ -60,15 +60,23 @@ SCHEMA: tuple[FieldSpec, ...] = (
     FieldSpec("GPT_SOVITS_SPLIT_TEXT", "voice", "服务端分句", "bool", "false", ""),
     FieldSpec("GPT_SOVITS_API_DIR", "voice", "GPT-SoVITS 目录", "path", "", "用于按需启动"),
     FieldSpec("GPT_SOVITS_RUNTIME_PYTHON", "voice", "运行时 python", "path", "", "按需启动用的解释器"),
-    FieldSpec("GPT_SOVITS_MODEL_PTH", "voice", "GPT 权重 (.pth)", "path", "", ""),
-    FieldSpec("GPT_SOVITS_MODEL_CKPT", "voice", "SoVITS 权重 (.ckpt)", "path", "", ""),
-    FieldSpec("GPT_SOVITS_PROMPT_LANG", "voice", "参考文本语言", "str", "ja", ""),
-    FieldSpec("GPT_SOVITS_PROMPT_TEXT", "voice", "参考文本", "text", "", ""),
-    FieldSpec("GPT_SOVITS_REF_WAV", "voice", "参考音频", "path", "", ""),
-    FieldSpec("MORTIS_PROMPT_LANG", "voice", "Mortis 参考语言", "str", "ja", ""),
-    FieldSpec("MORTIS_PROMPT_TEXT", "voice", "Mortis 参考文本", "text", "", ""),
-    FieldSpec("MORTIS_REF_WAV", "voice", "Mortis 参考音频", "path", "", ""),
-    FieldSpec("EMOTION_VOICE_ENABLED", "voice", "情绪语音切换", "bool", "true", "按回复情绪切换参考音频"),
+    FieldSpec(
+        "GPT_SOVITS_MODEL_PTH",
+        "voice",
+        "GPT-SoVITS 默认 SoVITS 权重 (.pth)",
+        "path",
+        "",
+        "仅 GPT-SoVITS 服务启动时加载；各角色权重在下方「角色语音模型」里配置",
+    ),
+    FieldSpec(
+        "GPT_SOVITS_MODEL_CKPT",
+        "voice",
+        "GPT-SoVITS 默认 GPT 权重 (.ckpt)",
+        "path",
+        "",
+        "仅 GPT-SoVITS 服务启动时加载；各角色权重在下方「角色语音模型」里配置",
+    ),
+    FieldSpec("EMOTION_VOICE_ENABLED", "voice", "情绪语音切换", "bool", "true", "按回复情绪调整语音（RVC 调语速音调；GPT-SoVITS 切换参考音频）"),
     FieldSpec("TTS_IDLE_STOP_SECONDS", "voice", "闲置自动停止 (秒)", "int", "600", "0 = 不停"),
     FieldSpec("TTS_KEEP_ALIVE", "voice", "保持 TTS 常驻", "bool", "false", ""),
     # ── 角色 ──
@@ -156,6 +164,13 @@ REMOVED_KEYS: frozenset[str] = frozenset(
         "VOICE_LEVEL_DEBUG",
         "RECORD_SECONDS",
         "SAMPLE_RATE",
+        # 旧版单角色 GPT-SoVITS 参考音频/文本（现按角色配置在 character.json 的 voices[].gpt_sovits）
+        "GPT_SOVITS_PROMPT_LANG",
+        "GPT_SOVITS_PROMPT_TEXT",
+        "GPT_SOVITS_REF_WAV",
+        "MORTIS_PROMPT_LANG",
+        "MORTIS_PROMPT_TEXT",
+        "MORTIS_REF_WAV",
     }
 )
 

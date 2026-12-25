@@ -61,6 +61,21 @@ class ConfigSchemaTests(unittest.TestCase):
         ):
             self.assertIn(key, cs.REMOVED_KEYS)
 
+    def test_removed_legacy_gpt_sovits_reference_fields(self):
+        keys = {f.key for f in cs.SCHEMA}
+        for key in (
+            "GPT_SOVITS_PROMPT_LANG",
+            "GPT_SOVITS_PROMPT_TEXT",
+            "GPT_SOVITS_REF_WAV",
+            "MORTIS_PROMPT_LANG",
+            "MORTIS_PROMPT_TEXT",
+            "MORTIS_REF_WAV",
+        ):
+            self.assertIn(key, cs.REMOVED_KEYS)
+            self.assertNotIn(key, keys)
+        # emotion switching is still a real global switch
+        self.assertIn("EMOTION_VOICE_ENABLED", keys)
+
     def test_schema_contains_new_keys(self):
         keys = {f.key for f in cs.SCHEMA}
         self.assertTrue(NEW_KEYS <= keys, NEW_KEYS - keys)

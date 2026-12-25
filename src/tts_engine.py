@@ -183,37 +183,6 @@ class GPTSoVITSSpeaker:
             sd.wait()
 
 
-def create_speaker(settings) -> Speaker | GPTSoVITSSpeaker:
-    if settings.tts_provider == "gpt_sovits":
-        return GPTSoVITSSpeaker(
-            url=settings.gpt_sovits_url,
-            text_lang=settings.gpt_sovits_text_lang,
-            prompt_lang=settings.gpt_sovits_prompt_lang,
-            prompt_text=settings.gpt_sovits_prompt_text,
-            ref_wav=settings.gpt_sovits_ref_wav,
-            speed=settings.gpt_sovits_speed,
-            timeout=settings.gpt_sovits_timeout,
-            split_text=settings.gpt_sovits_split_text,
-        )
+def create_speaker(settings) -> Speaker:
+    """Local system speaker (pyttsx3); network TTS (RVC / GPT-SoVITS) goes through TTSManager."""
     return Speaker()
-
-
-def create_mortis_speaker(settings) -> GPTSoVITSSpeaker | None:
-    """Create a Mortis TTS speaker if Mortis ref audio is configured.
-    Falls back to the primary speaker if no Mortis-specific config is set.
-    """
-    if settings.tts_provider != "gpt_sovits":
-        return None
-    ref_wav = settings.mortis_ref_wav or settings.gpt_sovits_ref_wav
-    if not ref_wav:
-        return None
-    return GPTSoVITSSpeaker(
-        url=settings.gpt_sovits_url,
-        text_lang=settings.gpt_sovits_text_lang,
-        prompt_lang=settings.mortis_prompt_lang or settings.gpt_sovits_prompt_lang,
-        prompt_text=settings.mortis_prompt_text or settings.gpt_sovits_prompt_text,
-        ref_wav=ref_wav,
-        speed=settings.gpt_sovits_speed,
-        timeout=settings.gpt_sovits_timeout,
-        split_text=settings.gpt_sovits_split_text,
-    )

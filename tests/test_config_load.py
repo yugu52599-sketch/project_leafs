@@ -84,7 +84,18 @@ class ConfigLoadTests(unittest.TestCase):
 
     def test_removed_fields_absent(self):
         s = self._load()
-        for attr in ("screen_vision_api_key", "stt_provider", "faster_whisper_device", "record_seconds"):
+        for attr in (
+            "screen_vision_api_key",
+            "stt_provider",
+            "faster_whisper_device",
+            "record_seconds",
+            "gpt_sovits_prompt_lang",
+            "gpt_sovits_prompt_text",
+            "gpt_sovits_ref_wav",
+            "mortis_ref_wav",
+            "mortis_prompt_text",
+            "mortis_prompt_lang",
+        ):
             self.assertFalse(hasattr(s, attr), attr)
 
     def test_custom_values(self):

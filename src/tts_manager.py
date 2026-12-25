@@ -98,6 +98,8 @@ class TTSManager:
             )
         host, port = self._host_port()
         api_dir = _abs(settings.gpt_sovits_api_dir)
+        # Reference audio/text come from each voice's character.json config per request,
+        # so the server's default reference is not needed at launch.
         cmd = [
             _abs(settings.gpt_sovits_runtime_python),
             "api.py",
@@ -109,12 +111,6 @@ class TTSManager:
             _abs(settings.gpt_sovits_model_pth),
             "-g",
             _abs(settings.gpt_sovits_model_ckpt),
-            "-dr",
-            _abs(settings.gpt_sovits_ref_wav),
-            "-dt",
-            settings.gpt_sovits_prompt_text,
-            "-dl",
-            settings.gpt_sovits_prompt_lang,
         ]
         return subprocess.Popen(
             cmd,
@@ -236,9 +232,9 @@ class TTSManager:
         speaker = GPTSoVITSSpeaker(
             url=self._url(),
             text_lang=s.gpt_sovits_text_lang,
-            prompt_lang=gs.get("prompt_lang") or s.gpt_sovits_prompt_lang,
-            prompt_text=gs.get("prompt_text") or s.gpt_sovits_prompt_text,
-            ref_wav=_abs(gs.get("ref_wav") or s.gpt_sovits_ref_wav),
+            prompt_lang=gs.get("prompt_lang") or "",
+            prompt_text=gs.get("prompt_text") or "",
+            ref_wav=_abs(gs.get("ref_wav") or ""),
             speed=s.gpt_sovits_speed,
             timeout=s.gpt_sovits_timeout,
             split_text=s.gpt_sovits_split_text,

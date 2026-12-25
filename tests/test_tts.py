@@ -31,9 +31,6 @@ def _settings(**overrides):
         tts_enabled=True,
         gpt_sovits_url="http://127.0.0.1:9880",
         gpt_sovits_text_lang="zh",
-        gpt_sovits_prompt_lang="ja",
-        gpt_sovits_prompt_text="pt",
-        gpt_sovits_ref_wav="ref.wav",
         gpt_sovits_speed=1.0,
         gpt_sovits_timeout=180,
         gpt_sovits_split_text=False,
@@ -167,6 +164,20 @@ class TTSManagerTests(unittest.TestCase):
         m.note_activity(now=0.0)
         self.assertFalse(m.stop_if_idle(now=100000.0))
         self.assertFalse(proc.terminated)
+
+    def test_default_launch_gpt_sovits_command(self):
+        m = TTSManager(_settings())
+        with mock.patch("src.tts_manager.subprocess.Popen") as popen:
+            m._default_launch(m._settings)
+        cmd = popen.call_args[0][0]
+        self.assertEqual(cmd[0], _abs_path("python.exe"))
+        self.assertEqual(cmd[1], "api.py")
+        self.assertEqual(cmd[cmd.index("-s") + 1], _abs_path("m.pth"))
+        self.assertEqual(cmd[cmd.index("-g") + 1], _abs_path("m.ckpt"))
+        # per-voice reference audio/text is sent with each request, not at launch
+        self.assertNotIn("-dr", cmd)
+        self.assertNotIn("-dt", cmd)
+        self.assertNotIn("-dl", cmd)
 
     def test_speaker_for_voice_and_missing(self):
         m = TTSManager(_settings(), port_checker=lambda h, p: True)

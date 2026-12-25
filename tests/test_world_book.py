@@ -49,7 +49,8 @@ class WorldBookTests(unittest.TestCase):
         self.assertIn("睦从一开始就不存在", by_id["mujica-08"])
         self.assertIn("多头的野兽", titles["mujica-08"])
         self.assertIn("初音", by_id["mujica-11"])
-        self.assertIn("不确定", by_id["uncertain"])
+        self.assertIn("不确定", titles["uncertain"])
+        self.assertIn("未明确", by_id["uncertain"])
         self.assertIn("陽だまり", by_id["songs"])
 
     def test_loads_through_context_loader(self):

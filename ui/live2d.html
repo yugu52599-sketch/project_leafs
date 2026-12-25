@@ -121,9 +121,12 @@
       var drag = null;
       var hoverChar = null, hoverPill = null, pillShown = null;
       var pillShowTimer = 0, pillHideTimer = 0;
+      var pillSuppressed = false;   // after clicking a pill button, don't re-show until the pointer leaves the char
       var hitReportTimer = 0;
 
       // ── bridge ──────────────────────────────────────────────
+      var connecting = false;
+
       function callBridge(name, args) {
         if (!bridge) return;
         try {
@@ -132,14 +135,16 @@
       }
 
       function connectBridge() {
-        if (bridge) return;
+        if (bridge || connecting) return;
         if (typeof QWebChannel === "undefined" || typeof qt === "undefined" || !qt.webChannelTransport) return;
+        connecting = true;
         try {
           new QWebChannel(qt.webChannelTransport, function (channel) {
+            connecting = false;
             bridge = channel.objects.leaf;
             reportHits();
           });
-        } catch (e) {}
+        } catch (e) { connecting = false; }
       }
       window.addEventListener("load", connectBridge);
 
@@ -175,17 +180,21 @@
           var model = c.model;
           var box = null;
           if (model) {
+            // NOTE: model.width/height are scale-dependent getters in pixi-live2d-display,
+            // so the fit must be computed from the unscaled internalModel dimensions.
+            var im = model.internalModel || {};
+            var sx = (model.scale && model.scale.x) || 1;
+            var sy = (model.scale && model.scale.y) || 1;
+            var baseW = Number(im.width) || (Number(model.width) / sx) || 1;
+            var baseH = Number(im.height) || (Number(model.height) / sy) || 1;
             // model height = 80% of the window (bounded by slot width), bottom-anchored
-            var fit = Math.min((slotW * 0.94) / model.width, (h * 0.80) / model.height);
+            var fit = Math.min((slotW * 0.94) / baseW, (h * 0.80) / baseH);
             model.scale.set(fit);
             model.x = left + slotW / 2;
-            model.y = h - (model.height * fit) / 2;
-            try {
-              var b = model.getBounds();
-              if (b && b.width > 0 && b.height > 0) {
-                box = { x: b.x, y: b.y, w: b.width, h: b.height };
-              }
-            } catch (e) { box = null; }
+            model.y = h - (baseH * fit) / 2;
+            var dw = baseW * fit;
+            var dh = baseH * fit;
+            box = { x: left + slotW / 2 - dw / 2, y: h - dh, w: dw, h: dh };
           }
           if (!box) {
             // fallback: 70% of slot width, bottom-aligned
@@ -391,6 +400,7 @@
       function onPillClick(id, btn) {
         if (btn.disabled) return;
         var act = btn.dataset.act;
+        pillSuppressed = true;
         hidePillNow();
         if (act === "menu") { callBridge("menu", [id]); return; }
         callBridge("action", [id, act]);
@@ -402,17 +412,29 @@
         var sr = c.ui.slot.getBoundingClientRect();
         var cr = c.ui.charEl.getBoundingClientRect();
         if (!sr.width) return;
-        var pillW = c.ui.pill.getBoundingClientRect().width || 42;
+        var pr = c.ui.pill.getBoundingClientRect();
+        var pillW = pr.width || 42;
+        var pillH = pr.height || 165;
         var rightX = (cr.right - sr.left) + 6 + 4;
-        var left = rightX;
-        var side = "right";
-        if (rightX + pillW > sr.width - 2) {
-          left = (cr.left - sr.left) - 6 - 4 - pillW;
+        var leftEdgeX = (cr.left - sr.left) - 6 - 4 - pillW;
+        var fitsRight = rightX + pillW <= sr.width - 2;
+        var fitsLeft = leftEdgeX >= 2;
+        var left, top, side = "";
+        if (fitsRight) {
+          left = rightX;
+          top = (cr.top - sr.top) + cr.height * 0.42;
+        } else if (fitsLeft) {
+          left = leftEdgeX;
+          top = (cr.top - sr.top) + cr.height * 0.42;
           side = "left";
+        } else {
+          // Model fills the slot width: float the pill beside the head (empty corner).
+          left = sr.width - pillW - 4;
+          top = 4 + pillH / 2;
         }
         c.ui.pill.classList.toggle("left", side === "left");
         c.ui.pill.style.left = Math.round(Math.max(0, left)) + "px";
-        c.ui.pill.style.top = Math.round((cr.top - sr.top) + cr.height * 0.42) + "px";
+        c.ui.pill.style.top = Math.round(top) + "px";
       }
 
       function showPill(id) {
@@ -444,12 +466,13 @@
         hoverChar = id;
         clearTimeout(pillShowTimer);
         clearTimeout(pillHideTimer);
-        if (pillShown === id) return;
+        if (pillSuppressed || pillShown === id) return;
         pillShowTimer = setTimeout(function () { showPill(id); }, HOVER_SHOW_MS);
       }
 
       function onCharLeave(id) {
         if (hoverChar === id) hoverChar = null;
+        pillSuppressed = false;
         clearTimeout(pillShowTimer);
         scheduleHidePill();
       }
@@ -544,6 +567,7 @@
             if (c.ui.bubble.classList.contains("show")) add(c.ui.bubble);
             if (c.ui.pill.classList.contains("show")) add(c.ui.pill);
           });
+          window.__LEAF_LAST_HITS__ = rects;
           callBridge("setHitRects", [JSON.stringify(rects)]);
         }, 40);
       }

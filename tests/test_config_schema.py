@@ -27,6 +27,16 @@ NEW_KEYS = {
     "AGENT_MAX_SECONDS",
     "AGENT_REQUIRE_APPROVAL",
     "AGENT_TRIGGER_KEYWORDS",
+    "RVC_URL",
+    "RVC_DIR",
+    "RVC_RUNTIME_PYTHON",
+    "RVC_DEVICE",
+    "RVC_TIMEOUT",
+    "EDGE_TTS_VOICE",
+    "EDGE_TTS_RATE",
+    "EDGE_TTS_PITCH",
+    "EDGE_TTS_VOLUME",
+    "PET_SCALE",
 }
 VALID_KINDS = {"bool", "int", "float", "str", "secret", "choice", "path", "text"}
 
@@ -67,6 +77,12 @@ class ConfigSchemaTests(unittest.TestCase):
         lookup = cs.schema_by_key()
         self.assertEqual(lookup["OPENAI_MODEL"].group, "llm")
         self.assertEqual(lookup["AGENT_ENABLED"].default, "false")
+
+    def test_tts_provider_choices_and_default(self):
+        f = cs.schema_by_key()["TTS_PROVIDER"]
+        self.assertEqual(f.choices, ("rvc", "gpt_sovits", "pyttsx3"))
+        self.assertEqual(f.default, "rvc")
+        self.assertEqual(cs.schema_by_key()["PET_SCALE"].group, "ui")
 
 
 if __name__ == "__main__":

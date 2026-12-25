@@ -5,6 +5,8 @@ import os
 
 from dotenv import load_dotenv
 
+from src.ui_protocol import clamp_scale
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -22,6 +24,7 @@ class Settings:
     l2d_window_height: int
     l2d_window_x: int
     l2d_window_y: int
+    pet_scale: float
     tts_enabled: bool
     tts_provider: str
     gpt_sovits_url: str
@@ -42,6 +45,15 @@ class Settings:
     emotion_voice_enabled: bool
     tts_idle_stop_seconds: int
     tts_keep_alive: bool
+    rvc_url: str
+    rvc_dir: str
+    rvc_runtime_python: str
+    rvc_device: str
+    rvc_timeout: int
+    edge_tts_voice: str
+    edge_tts_rate: str
+    edge_tts_pitch: str
+    edge_tts_volume: str
     memory_turns: int
     auto_topic_enabled: bool
     auto_topic_interval_seconds: int
@@ -273,9 +285,13 @@ def load_settings() -> Settings:
     world_book_text = _load_world_book_text(world_book_path)
     system_prompt = _compose_system_prompt(default_system_prompt, role_card_text, preset_json_path, world_book_text)
 
-    tts_provider = os.getenv("TTS_PROVIDER", "pyttsx3").strip().lower()
-    if tts_provider not in {"pyttsx3", "gpt_sovits"}:
-        raise ValueError("TTS_PROVIDER 仅支持 pyttsx3 或 gpt_sovits。")
+    tts_provider = os.getenv("TTS_PROVIDER", "rvc").strip().lower()
+    if tts_provider not in {"pyttsx3", "gpt_sovits", "rvc"}:
+        raise ValueError("TTS_PROVIDER 仅支持 rvc、gpt_sovits 或 pyttsx3。")
+    rvc_url = os.getenv("RVC_URL", "http://127.0.0.1:9890").strip()
+    if rvc_url and not rvc_url.lower().startswith(("http://", "https://")):
+        rvc_url = f"http://{rvc_url}"
+    rvc_url = rvc_url.rstrip("/")
     gpt_sovits_url = os.getenv("GPT_SOVITS_URL", "http://127.0.0.1:9880").strip()
     if gpt_sovits_url and not gpt_sovits_url.lower().startswith(("http://", "https://")):
         gpt_sovits_url = f"http://{gpt_sovits_url}"
@@ -314,6 +330,7 @@ def load_settings() -> Settings:
         l2d_window_height=max(200, int(os.getenv("L2D_WINDOW_HEIGHT", "680"))),
         l2d_window_x=int(os.getenv("L2D_WINDOW_X", "1460")),
         l2d_window_y=int(os.getenv("L2D_WINDOW_Y", "260")),
+        pet_scale=clamp_scale(os.getenv("PET_SCALE", "1.0")),
         tts_enabled=_to_bool(os.getenv("TTS_ENABLED", "true")),
         tts_provider=tts_provider,
         gpt_sovits_url=gpt_sovits_url,
@@ -334,6 +351,15 @@ def load_settings() -> Settings:
         emotion_voice_enabled=_to_bool(os.getenv("EMOTION_VOICE_ENABLED", "true")),
         tts_idle_stop_seconds=max(0, int(os.getenv("TTS_IDLE_STOP_SECONDS", "600"))),
         tts_keep_alive=_to_bool(os.getenv("TTS_KEEP_ALIVE", "false")),
+        rvc_url=rvc_url,
+        rvc_dir=os.getenv("RVC_DIR", "RVC").strip() or "RVC",
+        rvc_runtime_python=os.getenv("RVC_RUNTIME_PYTHON", "RVC/.venv/Scripts/python.exe").strip(),
+        rvc_device=os.getenv("RVC_DEVICE", "cuda:0").strip() or "cuda:0",
+        rvc_timeout=max(10, int(os.getenv("RVC_TIMEOUT", "120"))),
+        edge_tts_voice=os.getenv("EDGE_TTS_VOICE", "zh-CN-XiaoxiaoNeural").strip(),
+        edge_tts_rate=os.getenv("EDGE_TTS_RATE", "+0%").strip() or "+0%",
+        edge_tts_pitch=os.getenv("EDGE_TTS_PITCH", "+0Hz").strip() or "+0Hz",
+        edge_tts_volume=os.getenv("EDGE_TTS_VOLUME", "+0%").strip() or "+0%",
         memory_turns=max(0, int(os.getenv("MEMORY_TURNS", "20"))),
         auto_topic_enabled=_to_bool(os.getenv("AUTO_TOPIC_ENABLED", "false")),
         auto_topic_interval_seconds=max(15, int(os.getenv("AUTO_TOPIC_INTERVAL_SECONDS", "300"))),

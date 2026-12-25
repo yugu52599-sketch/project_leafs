@@ -44,6 +44,39 @@ class ConfigLoadTests(unittest.TestCase):
         self.assertIs(s.agent_require_approval, True)
         self.assertIs(s.tts_keep_alive, False)
         self.assertEqual(s.group_chat_trigger_keywords, ["你们聊聊", "你们说说话", "你们互相聊聊"])
+        self.assertEqual(s.rvc_url, "http://127.0.0.1:9890")
+        self.assertEqual(s.rvc_dir, "RVC")
+        self.assertEqual(s.rvc_runtime_python, "RVC/.venv/Scripts/python.exe")
+        self.assertEqual(s.rvc_device, "cuda:0")
+        self.assertEqual(s.rvc_timeout, 120)
+        self.assertEqual(s.edge_tts_voice, "zh-CN-XiaoxiaoNeural")
+        self.assertEqual(s.edge_tts_rate, "+0%")
+        self.assertEqual(s.edge_tts_pitch, "+0Hz")
+        self.assertEqual(s.edge_tts_volume, "+0%")
+        self.assertEqual(s.pet_scale, 1.0)
+
+    def test_rvc_provider_default_and_custom(self):
+        env = dict(BASE_ENV)
+        env.pop("TTS_PROVIDER")
+        with mock.patch.dict(os.environ, env, clear=True):
+            os.environ["PATH"] = os.environ.get("PATH", "")
+            self.assertEqual(config.load_settings().tts_provider, "rvc")
+        with mock.patch.dict(os.environ, dict(BASE_ENV, TTS_PROVIDER="bogus"), clear=True):
+            os.environ["PATH"] = os.environ.get("PATH", "")
+            with self.assertRaises(ValueError):
+                config.load_settings()
+        s = self._load(
+            {
+                "TTS_PROVIDER": "rvc",
+                "RVC_URL": "127.0.0.1:9890/",
+                "PET_SCALE": "1.5",
+            }
+        )
+        self.assertEqual(s.tts_provider, "rvc")
+        self.assertEqual(s.rvc_url, "http://127.0.0.1:9890")
+        self.assertEqual(s.pet_scale, 1.5)
+        self.assertEqual(self._load({"PET_SCALE": "9"}) .pet_scale, 1.8)
+        self.assertEqual(self._load({"PET_SCALE": "bad"}).pet_scale, 1.0)
 
     def test_removed_fields_absent(self):
         s = self._load()

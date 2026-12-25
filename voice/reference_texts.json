@@ -1,0 +1,114 @@
+[
+  {
+    "file": "mortis\\cold\\cold1.wav",
+    "character": "mortis",
+    "emotion": "cold",
+    "filename": "cold1.wav",
+    "text": "バンド解散と同じだって言ってたでしょ私も同じ気持ちだったから"
+  },
+  {
+    "file": "mortis\\doubt\\doubt1.wav",
+    "character": "mortis",
+    "emotion": "doubt",
+    "filename": "doubt1.wav",
+    "text": "本当にわからないの?さきこちゃんがバンドにしがみついてるのって"
+  },
+  {
+    "file": "mortis\\excited\\excited1.wav",
+    "character": "mortis",
+    "emotion": "excited",
+    "filename": "excited1.wav",
+    "text": "さきこちゃんには内緒だよ表情固いよういかちゃんもうみりちゃんも"
+  },
+  {
+    "file": "mortis\\normal\\normal1.wav",
+    "character": "mortis",
+    "emotion": "normal",
+    "filename": "normal1.wav",
+    "text": "やることが多すぎると自分のことに気づけなくなっていろいろおかしくなって"
+  },
+  {
+    "file": "mortis\\normal\\normal2.wav",
+    "character": "mortis",
+    "emotion": "normal",
+    "filename": "normal2.wav",
+    "text": "今、さきこちゃんの一番近くにいるのはういかちゃんだから"
+  },
+  {
+    "file": "mutsumi\\cold\\cold1.wav",
+    "character": "mutsumi",
+    "emotion": "cold",
+    "filename": "cold1.wav",
+    "text": "私はバンド 楽しいって思ったこと一度もない"
+  },
+  {
+    "file": "mutsumi\\cold\\cold2.wav",
+    "character": "mutsumi",
+    "emotion": "cold",
+    "filename": "cold2.wav",
+    "text": "私も誘われてる"
+  },
+  {
+    "file": "mutsumi\\cold\\cold3.wav",
+    "character": "mutsumi",
+    "emotion": "cold",
+    "filename": "cold3.wav",
+    "text": "もう一回、連絡する"
+  },
+  {
+    "file": "mutsumi\\doubt\\doubt1.wav",
+    "character": "mutsumi",
+    "emotion": "doubt",
+    "filename": "doubt1.wav",
+    "text": "何の音楽を奏でるの?"
+  },
+  {
+    "file": "mutsumi\\doubt\\doubt2.wav",
+    "character": "mutsumi",
+    "emotion": "doubt",
+    "filename": "doubt2.wav",
+    "text": "どうするの、そよは"
+  },
+  {
+    "file": "mutsumi\\excited\\excited1.wav",
+    "character": "mutsumi",
+    "emotion": "excited",
+    "filename": "excited1.wav",
+    "text": "月の森に来るライブの日なら"
+  },
+  {
+    "file": "mutsumi\\excited\\excited2.wav",
+    "character": "mutsumi",
+    "emotion": "excited",
+    "filename": "excited2.wav",
+    "text": "きっとまた 辛いしっこをやってくれる"
+  },
+  {
+    "file": "mutsumi\\excited\\excited3.wav",
+    "character": "mutsumi",
+    "emotion": "excited",
+    "filename": "excited3.wav",
+    "text": "学校は行きたい"
+  },
+  {
+    "file": "mutsumi\\normal\\normal1.wav",
+    "character": "mutsumi",
+    "emotion": "normal",
+    "filename": "normal1.wav",
+    "text": "返事なかったから、誰にも言ってない"
+  },
+  {
+    "file": "mutsumi\\normal\\normal2.wav",
+    "character": "mutsumi",
+    "emotion": "normal",
+    "filename": "normal2.wav",
+    "text": "ソヨが心配してる 家に行きたい"
+  },
+  {
+    "file": "mutsumi\\normal\\normal3.wav",
+    "character": "mutsumi",
+    "emotion": "normal",
+    "filename": "normal3.wav",
+    "text": "それは違う 会えると思う"
+  }
+]

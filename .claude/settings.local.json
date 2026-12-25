@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python *)",
+      "Bash(wait)",
+      "Bash(cp \"D:/若叶睦桌宠/语音/ai Mutsumi-Sound/Mutsumi-Sound/cold/\"*.wav \"D:/project_leaf/voice/mutsumi/cold/\")",
+      "Bash(cp \"D:/若叶睦桌宠/语音/ai Mutsumi-Sound/Mutsumi-Sound/doubt/\"*.wav \"D:/project_leaf/voice/mutsumi/doubt/\")",
+      "Bash(cp \"D:/若叶睦桌宠/语音/ai Mutsumi-Sound/Mutsumi-Sound/excited/\"*.wav \"D:/project_leaf/voice/mutsumi/excited/\")",
+      "Bash(cp \"D:/若叶睦桌宠/语音/ai Mutsumi-Sound/Mutsumi-Sound/normal/\"*.wav \"D:/project_leaf/voice/mutsumi/normal/\")",
+      "Bash(cp \"D:/若叶睦桌宠/语音/ai Mutsumi-Sound/Mortis-sound/cold/\"*.wav \"D:/project_leaf/voice/mortis/cold/\")",
+      "Bash(.venv/Scripts/python scripts/extract_ref_texts.py)",
+      "Bash(curl -s \"http://127.0.0.1:9880\")",
+      "Bash(curl -s -X POST \"http://127.0.0.1:9880/tts\" -H \"Content-Type: application/json\" -d \"{\\\\\"text\\\\\":\\\\\"テスト\\\\\",\\\\\"text_lang\\\\\":\\\\\"ja\\\\\"}\" --max-time 10)",
+      "Bash(curl -s -X POST \"http://127.0.0.1:9880\" -H \"Content-Type: application/json\" -d \"{\\\\\"text\\\\\":\\\\\"テスト\\\\\",\\\\\"text_lang\\\\\":\\\\\"ja\\\\\"}\" --max-time 15)",
+      "Bash(.venv/Scripts/python -c ' *)",
+      "Bash(netstat -ano)",
+      "Bash(./.venv/Scripts/python.exe -c \"import websockets,sys; print\\('websockets', websockets.__version__\\); print\\(sys.version\\)\")",
+      "Bash(timeout 12 ./.venv/Scripts/python.exe run_bot.py)",
+      "Bash(echo \"EXIT:$?\")",
+      "Bash(./.venv/Scripts/python.exe -u -c ' *)",
+      "Bash(powershell -NoProfile -Command \"Get-Process QQ -ErrorAction SilentlyContinue | Select-Object Id,Path,StartTime | Format-List\")",
+      "Bash(./.venv/Scripts/python.exe -m py_compile src/config.py src/memory_manager.py src/llm_client.py src/memory_ui.py src/launcher.py src/bot/message_handler.py src/bot/qq_bot.py src/bot/ws_handler.py run_bot.py)"
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+.venv/
+model/
+runtime/
+.env
+__pycache__/
+*.pyc
+GPT-SoVITS-*/
+NapCat-OneKey/
+若叶睦/
+墨提斯/
+338_casual-2023/
+characters/*/live2d/
+docs/mockups/
+.superpowers/
+.ccgui/
+.superpowers/

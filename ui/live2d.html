@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live2D Desktop UI</title>
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+    }
+    #stage {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+
+    /* ── status indicator ── */
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%      { opacity: 0.35; }
+    }
+    #status-indicator {
+      position: absolute;
+      top: 12px;
+      right: 16px;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      z-index: 10;
+      pointer-events: none;
+      font-size: 12px;
+      color: rgba(255,255,255,0.72);
+    }
+    #status-indicator.visible { display: flex; }
+    #status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.25);
+      display: inline-block;
+    }
+    #status-label { white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <!-- status indicator -->
+  <div id="status-indicator">
+    <span id="status-dot"></span>
+    <span id="status-label"></span>
+  </div>
+
+  <script src="./libs/pixi.min.js"></script>
+  <script src="./libs/live2d.runtime.min.js"></script>
+  <script src="./libs/cubism2.min.js"></script>
+  <script>
+    // ── status ──
+    var STATUS_STYLES = {
+      idle:      { color: 'rgba(255,255,255,0.25)', text: '',        anim: '' },
+      listening: { color: '#4fc3f7', text: '聆听中', anim: 'pulse 1.4s ease-in-out infinite' },
+      recording: { color: '#ef5350', text: '录音中', anim: 'pulse 0.7s ease-in-out infinite' },
+      thinking:  { color: '#ffb74d', text: '思考中', anim: 'pulse 1.0s ease-in-out infinite' },
+      speaking:  { color: '#66bb6a', text: '播报中', anim: 'pulse 1.2s ease-in-out infinite' },
+    };
+
+    window.setLive2DStatus = function(status) {
+      var indicator = document.getElementById('status-indicator');
+      var dot = document.getElementById('status-dot');
+      var label = document.getElementById('status-label');
+      var s = STATUS_STYLES[status] || STATUS_STYLES.idle;
+      dot.style.background = s.color;
+      dot.style.animation = s.anim;
+      label.textContent = s.text;
+      if (s.text) {
+        indicator.classList.add('visible');
+      } else {
+        indicator.classList.remove('visible');
+      }
+    };
+
+    // ── model loading ──
+    (async () => {
+      var params = new URLSearchParams(location.search);
+      var model = params.get("model") || "";
+      if (!model) return;
+      if (!window.PIXI || !PIXI.live2d || !PIXI.live2d.Live2DModel) return;
+
+      var app = new PIXI.Application({
+        resizeTo: document.getElementById("stage"),
+        transparent: true,
+        antialias: true,
+      });
+      document.getElementById("stage").prepend(app.view);
+
+      try {
+        var live2d = await PIXI.live2d.Live2DModel.from(model);
+        app.stage.addChild(live2d);
+        live2d.anchor.set(0.5, 0.5);
+        var fitScale = Math.min(app.renderer.width / live2d.width, app.renderer.height / live2d.height) * 1.25;
+        live2d.scale.set(fitScale);
+        live2d.x = app.renderer.width * 0.5;
+        live2d.y = app.renderer.height * 0.50;
+      } catch (e) {
+        console.error(e);
+      }
+    })();
+  </script>
+</body>
+</html>

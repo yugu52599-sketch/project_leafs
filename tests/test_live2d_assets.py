@@ -13,6 +13,7 @@ class Live2DAssetsTests(unittest.TestCase):
             "live2d.min.js",
             "live2d.runtime.min.js",
             "live2dcubismcore.min.js",
+            "qwebchannel.js",
         ):
             path = LIBS / name
             self.assertTrue(path.is_file(), name)

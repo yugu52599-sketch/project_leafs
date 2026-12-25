@@ -66,6 +66,8 @@ def _ensure_ui_libs(ui_dir: Path) -> None:
         "live2d.runtime.min.js": "https://cdn.jsdelivr.net/gh/stevenjoezhang/live2d-widget@latest/live2d.min.js",
         "live2d.min.js": "https://cdn.jsdelivr.net/npm/pixi-live2d-display/dist/index.min.js",
         "live2dcubismcore.min.js": "https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js",
+        # Qt's QWebChannel client shim (PySide6 6.11 no longer ships it as a file).
+        "qwebchannel.js": "https://cdn.jsdelivr.net/gh/qt/qtwebchannel@v6.8.0/examples/webchannel/shared/qwebchannel.js",
     }
     for filename, url in targets.items():
         out_path = libs_dir / filename

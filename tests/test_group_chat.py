@@ -157,6 +157,67 @@ class OrchestratorTests(unittest.TestCase):
         orch.start_self_chat(threading.Event())
         self.assertEqual(len(spoken), 4)
 
+    def test_self_chat_alternates_speakers(self):
+        chars = _chars()
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            return f"{cid} 说点什么"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=1.0, max_chain=2, max_rounds=5, rng=lambda: 0.0,
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertEqual(
+            [c for c, _ in spoken],
+            ["mutsumi", "sakiko", "mutsumi", "sakiko", "mutsumi"],
+        )
+
+    def test_self_chat_rotates_three_speakers(self):
+        chars = _chars() + [CharacterPack(id="c", name="C", aliases=["c"])]
+        spoken = []
+        orch = GroupChatOrchestrator(
+            chars, Transcript(),
+            lambda cid, t, ins, e: f"{cid} 说点什么",
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=1.0, max_chain=2, max_rounds=6, rng=lambda: 0.0,
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertEqual(
+            [c for c, _ in spoken],
+            ["mutsumi", "sakiko", "c", "mutsumi", "sakiko", "c"],
+        )
+
+    def test_self_chat_ends_when_others_pass(self):
+        chars = _chars()
+        spoken = []
+        orch = GroupChatOrchestrator(
+            chars, Transcript(),
+            lambda cid, t, ins, e: "开场白" if "开场者" in ins else "[PASS]",
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=1.0, max_chain=2, max_rounds=6, rng=lambda: 0.0,
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertEqual(spoken, [("mutsumi", "开场白")])
+
+    def test_self_chat_never_repeats_same_speaker_back_to_back(self):
+        chars = _chars()
+        spoken = []
+        seq = iter([0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0])
+        orch = GroupChatOrchestrator(
+            chars, Transcript(),
+            lambda cid, t, ins, e: "开场白" if "开场者" in ins else f"{cid} 接话",
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=0.5, max_chain=2, max_rounds=6, rng=lambda: next(seq, 0.9),
+        )
+        orch.start_self_chat(threading.Event())
+        speakers = [c for c, _ in spoken]
+        self.assertGreaterEqual(len(speakers), 2)
+        for prev, cur in zip(speakers, speakers[1:]):
+            self.assertNotEqual(prev, cur)
+
     def test_own_lines_cleaned_of_other_speakers(self):
         chars = _chars()
         spoken = []

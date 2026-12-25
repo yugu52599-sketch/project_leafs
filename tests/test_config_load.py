@@ -25,7 +25,8 @@ class ConfigLoadTests(unittest.TestCase):
     def _load(self, extra=None):
         env = dict(BASE_ENV)
         env.update(extra or {})
-        with mock.patch.dict(os.environ, env, clear=True):
+        # neutralize the developer's local .env so assertions test pure defaults
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, "load_dotenv"):
             # clear=True removes PATH; keep a sane PATH for Path operations
             os.environ["PATH"] = os.environ.get("PATH", "")
             return config.load_settings()
@@ -58,10 +59,12 @@ class ConfigLoadTests(unittest.TestCase):
     def test_rvc_provider_default_and_custom(self):
         env = dict(BASE_ENV)
         env.pop("TTS_PROVIDER")
-        with mock.patch.dict(os.environ, env, clear=True):
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, "load_dotenv"):
             os.environ["PATH"] = os.environ.get("PATH", "")
             self.assertEqual(config.load_settings().tts_provider, "rvc")
-        with mock.patch.dict(os.environ, dict(BASE_ENV, TTS_PROVIDER="bogus"), clear=True):
+        with mock.patch.dict(os.environ, dict(BASE_ENV, TTS_PROVIDER="bogus"), clear=True), mock.patch.object(
+            config, "load_dotenv"
+        ):
             os.environ["PATH"] = os.environ.get("PATH", "")
             with self.assertRaises(ValueError):
                 config.load_settings()
@@ -104,7 +107,7 @@ class ConfigLoadTests(unittest.TestCase):
         self.assertIs(s.tts_keep_alive, True)
 
     def test_bot_settings_still_load(self):
-        with mock.patch.dict(os.environ, BASE_ENV, clear=True):
+        with mock.patch.dict(os.environ, BASE_ENV, clear=True), mock.patch.object(config, "load_dotenv"):
             b = config.load_bot_settings()
         self.assertEqual(b.ws_url, "ws://127.0.0.1:3001")
         self.assertIn(b.auto_reply_mode, ("chance", "continuous"))

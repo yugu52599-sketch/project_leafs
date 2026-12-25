@@ -189,6 +189,15 @@ class GroupChatOrchestrator:
             self._deliver(primary, reply, stop_event)
         self._chime_loop(primary, stop_event)
 
+    def _next_speakers(self, last_id: str) -> list[CharacterPack]:
+        """Everyone except the last speaker, starting right after them in character order."""
+        ids = [c.id for c in self._chars]
+        if last_id not in ids or len(self._chars) < 2:
+            return [c for c in self._chars if c.id != last_id]
+        start = ids.index(last_id)
+        n = len(self._chars)
+        return [self._chars[(start + 1 + k) % n] for k in range(n - 1)]
+
     def start_self_chat(self, stop_event) -> None:
         self._stopped = False
         if not self._chars or stop_event.is_set():
@@ -202,28 +211,26 @@ class GroupChatOrchestrator:
         if not text or is_pass_reply(text):
             return
         self._deliver(opener.id, text, stop_event)
-        spoken = 1
-        others = [c for c in self._chars if c.id != opener.id]
-        if not others:
+        if len(self._chars) < 2:
             return
+        spoken = 1
         last = opener.id
-        passes_in_row = 0
-        idx = 0
+        # Take turns: everyone except the last speaker gets a chance (gated by
+        # chime_probability); the first one who speaks becomes the new "last".
         while not stop_event.is_set() and not self._stopped and spoken < self._max_rounds:
-            c = others[idx % len(others)]
-            idx += 1
-            if self._rng() >= self._chime_probability:
-                passes_in_row += 1
-                if passes_in_row >= len(others):
+            spoke = False
+            for c in self._next_speakers(last):
+                if stop_event.is_set() or self._stopped:
                     break
-                continue
-            reply = self._get_reply(c.id, self._chime_instruction(last), stop_event)
-            if not reply or is_pass_reply(reply):
-                passes_in_row += 1
-                if passes_in_row >= len(others):
-                    break
-                continue
-            passes_in_row = 0
-            self._deliver(c.id, reply, stop_event)
-            spoken += 1
-            last = c.id
+                if self._rng() >= self._chime_probability:
+                    continue
+                reply = self._get_reply(c.id, self._chime_instruction(last), stop_event)
+                if not reply or is_pass_reply(reply):
+                    continue
+                self._deliver(c.id, reply, stop_event)
+                spoken += 1
+                last = c.id
+                spoke = True
+                break
+            if not spoke:
+                break       # everyone else passed → the chat winds down

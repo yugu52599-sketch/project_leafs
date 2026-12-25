@@ -211,7 +211,10 @@ def detect_emotion_for_voice(text: str, voice_mode: str = "mutsumi") -> dict:
     emotion = detect_emotion(text)
 
     # Load reference texts from the generated JSON
-    ref_json = Path(__file__).resolve().parent.parent / "voice" / "reference_texts.json"
+    ref_json = (
+        Path(__file__).resolve().parent.parent
+        / "characters" / "mutsumi" / "emotions" / "reference_texts.json"
+    )
     try:
         all_refs = json.loads(ref_json.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):

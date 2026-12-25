@@ -76,7 +76,7 @@ SCHEMA: tuple[FieldSpec, ...] = (
     FieldSpec("GROUP_CHAT_TRIGGER_KEYWORDS", "group", "自聊触发词", "str", "你们聊聊,你们说说话,你们互相聊聊", "逗号分隔"),
     # ── 桌面 UI ──
     FieldSpec("ENABLE_DESKTOP_UI", "ui", "显示桌宠", "bool", "true", ""),
-    FieldSpec("L2D_MODEL_PATH", "ui", "Live2D 模型", "path", "338_casual-2023\\model.json", ""),
+    FieldSpec("L2D_MODEL_PATH", "ui", "Live2D 模型", "path", "characters/mutsumi/live2d/338_casual-2023/model.json", ""),
     FieldSpec("L2D_WINDOW_WIDTH", "ui", "窗口宽", "int", "360", ""),
     FieldSpec("L2D_WINDOW_HEIGHT", "ui", "窗口高", "int", "500", ""),
     FieldSpec("L2D_WINDOW_X", "ui", "窗口 X", "int", "-1", "-1 = 居中"),

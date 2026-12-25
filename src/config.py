@@ -158,6 +158,10 @@ def _resolve_optional_file_path(raw_path: str, project_root: Path, env_name: str
         renamed = project_root / "world_book_mygo_mujica.json"
         if renamed.is_file():
             return str(renamed.resolve())
+    if file_path.name == "model.json" and file_path.parent.name == "338_casual-2023":
+        moved = project_root / "characters" / "mutsumi" / "live2d" / "338_casual-2023" / "model.json"
+        if moved.is_file():
+            return str(moved.resolve())
     raise ValueError(f"{env_name} 无效：{file_path}")
 
 
@@ -288,7 +292,7 @@ def load_settings() -> Settings:
     )
     mortis_prompt_text = os.getenv("MORTIS_PROMPT_TEXT", "").strip()
     mortis_prompt_lang = os.getenv("MORTIS_PROMPT_LANG", "ja").strip()
-    default_l2d_model = "338_casual-2023\\model.json"
+    default_l2d_model = "characters/mutsumi/live2d/338_casual-2023/model.json"
     l2d_model_path = _resolve_optional_file_path(
         os.getenv("L2D_MODEL_PATH", default_l2d_model).strip(),
         project_root,

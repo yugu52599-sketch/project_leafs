@@ -25,7 +25,8 @@ class PrepareShareTests(unittest.TestCase):
         self._write("src/a.py")
         self._write("runtime/memory.json", "[]")
         self._write(".env", "OPENAI_API_KEY=secret")
-        self._write("若叶睦/x.pth")
+        self._write("characters/mutsumi/tts/mutsumi/x.pth")
+        self._write("characters/mutsumi/emotions/mutsumi/normal/n1.wav")
         self._write("characters/mutsumi/character.json", '{"id":"mutsumi"}')
         self._write("characters/mutsumi/live2d/model.moc3")
         self._write("characters/sakiko/live2d/texture.png")
@@ -43,7 +44,8 @@ class PrepareShareTests(unittest.TestCase):
         for bad in (
             ".env",
             "runtime",
-            "若叶睦",
+            "characters/mutsumi/tts",
+            "characters/mutsumi/emotions",
             "characters/mutsumi/live2d/model.moc3",
             "characters/sakiko/live2d/texture.png",
         ):

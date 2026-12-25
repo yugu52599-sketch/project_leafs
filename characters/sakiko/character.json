@@ -13,7 +13,7 @@
   "accent_color": "#4C6FA8",
   "self_description": "蓝色双马尾的少女",
   "desktop": {
-    "role_card_path": "characters/sakiko/role_card_sakiko.json",
+    "role_card_path": "characters/sakiko/role_card.json",
     "world_book_path": "world_book_mygo_mujica.json",
     "preset_json_path": "",
     "live2d": {
@@ -23,7 +23,7 @@
     "voices": []
   },
   "bot": {
-    "role_card_path": "characters/sakiko/role_card_sakiko.json",
+    "role_card_path": "characters/sakiko/role_card_bot.json",
     "world_book_path": "world_book_mygo_mujica.json",
     "preset_json_path": "",
     "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。祥子的口癖 desuwa 保留罗马字写法。",

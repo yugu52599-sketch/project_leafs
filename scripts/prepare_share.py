@@ -21,15 +21,20 @@ EXCLUDE_NAMES = {
     ".env",
     "GPT-SoVITS-v2pro-20250604",
     "NapCat-OneKey",
-    "若叶睦",
-    "墨提斯",
-    "338_casual-2023",
     "docs",
     "__pycache__",
     ".git",
     ".superpowers",
 }
-EXCLUDE_GLOBS = ("characters/*/live2d/*", "*.pth", "*.ckpt", "*.moc", "*.moc3")
+EXCLUDE_GLOBS = (
+    "characters/*/live2d/*",
+    "characters/*/tts/*",
+    "characters/*/emotions/*",
+    "*.pth",
+    "*.ckpt",
+    "*.moc",
+    "*.moc3",
+)
 
 WHITELIST_DIRS = ("src", "ui", "scripts", "characters", "presets", "tests")
 WHITELIST_FILES = (

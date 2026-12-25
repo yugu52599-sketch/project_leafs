@@ -85,9 +85,32 @@ def inject_mortis_instruction(user_text: str) -> str:
     """Append a hidden instruction to trigger Mortis personality."""
     return (
         f"{user_text}\n\n"
-        f"[系统指令：请以 Mortis 人格回复这条消息。Mortis 说话锋利、直接、不犹豫、不用省略号。"
-        f"回复末尾必须加上 {MORTIS_MARKER}。]"
+        f"[系统指令：请以 Mortis 人格回复这条消息。Mortis 说话锋利、直接、不犹豫、不用省略号。]"
     )
+
+
+def detect_mortis_prefix(buffer: str) -> str:
+    """Classify a stream prefix against the Mortis marker.
+
+    Returns "match" (starts with the marker), "possible" (still could become it),
+    or "no".
+    """
+    stripped = (buffer or "").lstrip()
+    if not stripped:
+        return "possible"
+    if stripped.startswith(MORTIS_MARKER):
+        return "match"
+    if MORTIS_MARKER.startswith(stripped):
+        return "possible"
+    return "no"
+
+
+def strip_mortis_prefix(text: str) -> tuple[bool, str]:
+    """If *text* starts with the Mortis marker, strip it and return (True, rest)."""
+    stripped = (text or "").lstrip()
+    if stripped.startswith(MORTIS_MARKER):
+        return True, stripped[len(MORTIS_MARKER):].lstrip()
+    return False, text or ""
 
 
 def strip_mortis_marker(text: str) -> tuple[str, bool]:

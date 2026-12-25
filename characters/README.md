@@ -19,14 +19,16 @@ characters/
 │  ├─ tts/                      # GPT-SoVITS 权重与参考音频（不进 git / 分享包）
 │  │  ├─ mutsumi/               # *.ckpt = GPT，*.pth = SoVITS，+ 参考 wav
 │  │  └─ mortis/                # Mortis 的权重与参考音频
+│  ├─ rvc/                      # RVC 模型 *.pth + 索引 *.index（不进 git / 分享包）
 │  └─ emotions/                 # 情绪参考音频 + reference_texts.json
 │     ├─ mutsumi/{normal,excited,cold,doubt}/
 │     ├─ mortis/{normal,excited,cold,doubt}/
 │     └─ reference_texts.json
-└─ sakiko/                      # 丰川祥子（桌面 + Bot；暂无语音）
+└─ sakiko/                      # 丰川祥子（桌面 + Bot）
    ├─ character.json
    ├─ role_card.json            # 桌面角色卡（与用户的关系）
    ├─ role_card_bot.json        # Bot 群聊角色卡
+   ├─ rvc/                      # RVC 模型 + 索引（放进 sakiko.pth / sakiko.index 即可）
    └─ live2d/341_jh_school_winter-2023/
 ```
 
@@ -42,7 +44,7 @@ characters/
 | `accent_color` | 身份色（UI 小面积使用），如 `#5F7355` |
 | `self_description` | 识图时的外观描述，如 `绿色长发的少女` |
 | `desktop` | 桌面端配置（可空）：`role_card_path` / `world_book_path` / `preset_json_path` / `live2d`（`model_path`、`idle_motion`、`expressions`、`motions`）/ `voices[]` |
-| `voices[]` | `id`、`display_name`、`default`、`trigger_keywords`、`gpt_sovits`（`gpt_model_path`=GPT 权重 `*.ckpt`、`sovits_model_path`=SoVITS 权重 `*.pth`、`ref_wav`、`prompt_text`、`prompt_lang`；可空 → 该语音不出声）、`emotion_ref_dir` |
+| `voices[]` | `id`、`display_name`、`default`、`trigger_keywords`、`rvc`（`model_path`=RVC 模型 `*.pth`、`index_path`=索引 `*.index`、`f0_up_key`、`speaker_id`、`f0_method`、`index_rate`、`rms_mix_rate`、`protect`、`filter_radius`、`base_tts`（edge-tts 基础音色 `voice`/`rate`/`pitch`/`volume`）；缺 `model_path` → 该语音不出声）、`gpt_sovits`（`gpt_model_path`=GPT 权重 `*.ckpt`、`sovits_model_path`=SoVITS 权重 `*.pth`、`ref_wav`、`prompt_text`、`prompt_lang`；可空 → 该语音不出声）、`emotion_ref_dir` |
 | `bot` | QQ Bot 配置（可空）：`role_card_path`、`world_book_path`、`preset_json_path`、`base_prompt`、`trigger_keywords`、`switch_notice`、`supports_mortis_voice`、`force_voice`、`reply_mode`（`dialogue` / `narration`） |
 | `agent` | Agent 工作模式：`role`（`lead` / `sub` / `companion`）、`tools`（白名单）、`model_profile`、`persona_note` |
 
@@ -51,7 +53,10 @@ characters/
 1. 新建 `characters/<id>/character.json`（可复制现有包改字段，`id` 与目录名一致）。
 2. 放入角色卡（`role-card-v1` JSON，参考 `characters/mutsumi/role_card.json` 的结构：核心身份 / 原作背景 / 性格与行为规则 / 说话风格 / 与用户的关系（桌面版）/ 示例对话 / 行为边界与反 OOC）、可选世界书/预设。
 3. `desktop.live2d.model_path` 指向 Live2D 模型（`.moc` 或 `.moc3`），模型放 `characters/<id>/live2d/`（不进 git / 分享包）。
-4. 想让她出声：在 `voices[]` 里填 GPT-SoVITS 权重（`*.ckpt` 填 `gpt_model_path`，`*.pth` 填 `sovits_model_path`）与参考音频，权重放 `characters/<id>/tts/<voice_id>/`；不填则只显示、不出声（仍可文字聊天）。
+4. 想让她出声：
+   - **RVC（默认）**：把模型 `*.pth` 与索引 `*.index`（ASCII 文件名）放进 `characters/<id>/rvc/`，然后在启动器「语音 → 角色语音模型」里按角色/语音填模型文件（也可直接改 `character.json` 的 `voices[].rvc`）。`f0_up_key` 是变调半音；`base_tts.voice` 可单独覆盖全局 `EDGE_TTS_VOICE`。
+   - **GPT-SoVITS**（可选切回）：权重放 `characters/<id>/tts/<voice_id>/`，在「角色语音模型」的 GPT-SoVITS 区填 `gpt_model_path`（`*.ckpt`）、`sovits_model_path`（`*.pth`）与参考音频/文本。
+   - 两处都留空则只显示、不出声（仍可文字聊天）。
 5. 情绪音频放 `characters/<id>/emotions/<voice_id>/<emotion>/*.wav`，并在 `emotion_ref_dir` 指向对应目录。
 6. 把 `<id>` 加进 `.env` 的 `ACTIVE_CHARACTERS`（或启动器「角色」页勾选）。
 

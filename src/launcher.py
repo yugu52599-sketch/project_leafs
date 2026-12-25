@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QStackedWidget,
     QTabWidget,
     QVBoxLayout,
@@ -89,6 +90,144 @@ def tts_provider_summary(env: dict) -> tuple[str, str]:
     return "pyttsx3", ""
 
 
+# ── per-character voice model config (characters/<id>/character.json) ──
+
+# (section, engine label, ((field, label, kind, suffix), ...)); field may be dotted
+VOICE_MODEL_SPECS: tuple[tuple[str, str, tuple[tuple[str, str, str, str], ...]], ...] = (
+    (
+        "rvc",
+        "RVC",
+        (
+            ("model_path", "模型文件 (.pth)", "path", ".pth"),
+            ("index_path", "索引文件 (.index，可选)", "path", ".index"),
+            ("f0_up_key", "变调 f0_up_key（半音）", "int", ""),
+            ("base_tts.voice", "基础音色（可选，覆盖 EDGE_TTS_VOICE）", "str", ""),
+        ),
+    ),
+    (
+        "gpt_sovits",
+        "GPT-SoVITS",
+        (
+            ("gpt_model_path", "GPT 权重 (.ckpt)", "path", ".ckpt"),
+            ("sovits_model_path", "SoVITS 权重 (.pth)", "path", ".pth"),
+            ("ref_wav", "参考音频 (.wav)", "path", ".wav"),
+            ("prompt_text", "参考文本", "str", ""),
+            ("prompt_lang", "参考语言", "str", ""),
+        ),
+    ),
+)
+
+
+def voice_field_value(voice: dict, section: str, field: str) -> str | int:
+    """Read a (possibly dotted) field from a voice's rvc/gpt_sovits section."""
+    cur = voice.get(section)
+    for part in field.split("."):
+        if not isinstance(cur, dict):
+            return ""
+        cur = cur.get(part)
+    if cur is None:
+        return ""
+    if isinstance(cur, str) and not cur.strip():
+        return ""
+    return cur
+
+
+def _set_nested(section: dict, dotted: str, value) -> None:
+    parts = dotted.split(".")
+    target = section
+    for part in parts[:-1]:
+        nxt = target.get(part)
+        if not isinstance(nxt, dict):
+            nxt = {}
+            target[part] = nxt
+        target = nxt
+    target[parts[-1]] = value
+
+
+def _remove_nested(section: dict, dotted: str) -> None:
+    parts = dotted.split(".")
+    target = section
+    for part in parts[:-1]:
+        nxt = target.get(part)
+        if not isinstance(nxt, dict):
+            return
+        target = nxt
+    target.pop(parts[-1], None)
+
+
+def _prune_empty(section: dict) -> None:
+    for key in list(section):
+        if isinstance(section[key], dict):
+            _prune_empty(section[key])
+            if not section[key]:
+                section.pop(key)
+
+
+def apply_voice_edits(doc: dict, edits: dict[str, dict]) -> dict:
+    """Apply {voice_id: {section: {dotted_field: value}}} edits into a character.json dict.
+
+    Empty values remove the field; empty sub-dicts are pruned; everything else in the
+    character pack (other voices, other rvc/gpt_sovits keys) is preserved.
+    """
+    desktop = doc.get("desktop")
+    if not isinstance(desktop, dict):
+        return doc
+    voices = desktop.get("voices")
+    if not isinstance(voices, list):
+        return doc
+    by_id = {str(v.get("id")): v for v in voices if isinstance(v, dict)}
+    for voice_id, sections in (edits or {}).items():
+        voice = by_id.get(str(voice_id))
+        if voice is None:
+            continue
+        for section_name, fields in (sections or {}).items():
+            if section_name not in ("rvc", "gpt_sovits"):
+                continue
+            cur = voice.get(section_name)
+            if not isinstance(cur, dict):
+                cur = {}
+            for field, value in (fields or {}).items():
+                if value is None or value == "":
+                    _remove_nested(cur, field)
+                else:
+                    _set_nested(cur, field, value)
+            _prune_empty(cur)
+            if cur:
+                voice[section_name] = cur
+            else:
+                voice.pop(section_name, None)
+    return doc
+
+
+def save_voice_edits(character_path: Path, edits: dict[str, dict]) -> bool:
+    """Apply voice-model edits to one character.json on disk; True if the file changed."""
+    try:
+        doc = json.loads(character_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    orig = json.loads(json.dumps(doc))
+    apply_voice_edits(doc, edits)
+    if doc == orig:
+        return False
+    try:
+        character_path.write_text(
+            json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    except OSError:
+        return False
+    return True
+
+
+def project_relative_path(path: str | Path, root: Path | None = None) -> str:
+    """Project-relative POSIX path when inside the project, else the original path."""
+    base = (root or PROJECT_ROOT).resolve()
+    p = Path(path).expanduser()
+    try:
+        return p.resolve().relative_to(base).as_posix()
+    except (OSError, ValueError):
+        return str(path)
+
+
 # ── schema-driven field rows ────────────────────────────────
 
 
@@ -136,7 +275,7 @@ def _group_rows(group: str, env: dict[str, str]) -> dict[str, _FieldRow]:
     return rows
 
 
-def _build_form(rows: dict[str, _FieldRow]) -> QWidget:
+def _build_form(rows: dict[str, _FieldRow], scroll: bool = True) -> QWidget:
     container = QWidget()
     layout = QVBoxLayout(container)
     layout.setContentsMargins(0, 0, 0, 8)
@@ -163,7 +302,7 @@ def _build_form(rows: dict[str, _FieldRow]) -> QWidget:
         line.setStyleSheet(f"QWidget#fieldRow {{ border-bottom: 1px solid {ui_theme.COLORS['line2']}; }}")
         layout.addWidget(line)
     layout.addStretch(1)
-    return _wrap_scroll(container)
+    return _wrap_scroll(container) if scroll else container
 
 
 # ── provider editing dialog ─────────────────────────────────
@@ -243,6 +382,7 @@ class Launcher(QMainWindow):
         self._providers.load()
 
         self._rows: dict[str, _FieldRow] = {}
+        self._voice_fields: list[dict] = []
         self._pages: dict[str, QWidget] = {}
         self._nav_buttons: dict[str, QPushButton] = {}
         self._active_ids: list[str] = self._load_active_ids()
@@ -330,7 +470,7 @@ class Launcher(QMainWindow):
     def _build_pages(self) -> None:
         self._pages["overview"] = self._build_overview()
         self._pages["characters"] = self._build_characters()
-        self._pages["voice"] = self._build_group_page("voice", "语音", "语音合成（TTS）设置；语音输入已移除。")
+        self._pages["voice"] = self._build_voice()
         self._pages["brain"] = self._build_brain()
         self._pages["desktop"] = self._build_group_page("ui", "桌面", "桌宠窗口与外观。")
         self._pages["memory"] = self._build_memory()
@@ -361,6 +501,145 @@ class Launcher(QMainWindow):
         self._rows.update(rows)
         layout.addWidget(_build_form(rows), 1)
         return page
+
+    def _build_voice(self) -> QWidget:
+        page, layout = self._page_shell(
+            "语音", "语音合成（TTS）设置；每个角色的语音模型写在各自的 characters/<id>/character.json。"
+        )
+        inner = QWidget()
+        v = QVBoxLayout(inner)
+        v.setContentsMargins(0, 0, 0, 8)
+        v.setSpacing(8)
+        rows = _group_rows("voice", self._env)
+        self._rows.update(rows)
+        v.addWidget(_build_form(rows, scroll=False))
+
+        title = QLabel("角色语音模型")
+        title.setProperty("role", "title")
+        v.addWidget(title)
+        hint = QLabel(
+            "按角色/语音配置模型文件与参数（保存时写回对应的 character.json）。"
+            "RVC 填了「模型文件」该语音才会出声，清空即恢复只出文字；"
+            "模型文件建议放在 characters/<id>/rvc/（ASCII 文件名）。"
+        )
+        hint.setProperty("role", "muted")
+        hint.setWordWrap(True)
+        v.addWidget(hint)
+        packs = load_characters(PROJECT_ROOT / "characters")
+        for cid, pack in packs.items():
+            if not pack.desktop:
+                continue
+            raw_voices = pack.desktop.get("voices") or []
+            if raw_voices:
+                v.addWidget(self._build_voice_card(cid, pack, raw_voices))
+        v.addStretch(1)
+        layout.addWidget(_wrap_scroll(inner), 1)
+        return page
+
+    def _build_voice_card(self, cid: str, pack, raw_voices: list[dict]) -> QWidget:
+        card = QWidget()
+        box = QVBoxLayout(card)
+        box.setContentsMargins(0, 4, 0, 6)
+        box.setSpacing(0)
+        header = QLabel(f"{pack.name}（{cid}）")
+        header.setStyleSheet("font-weight: 600;")
+        box.addWidget(header)
+        char_path = PROJECT_ROOT / "characters" / cid / "character.json"
+        for raw in raw_voices:
+            if not isinstance(raw, dict):
+                continue
+            vid = str(raw.get("id") or "")
+            if not vid:
+                continue
+            display = str(raw.get("display_name") or vid)
+            default_tag = " · 默认" if raw.get("default") else ""
+            vhead = QLabel(f"&nbsp;&nbsp;{display}（{vid}）{default_tag}")
+            vhead.setProperty("role", "muted")
+            box.addWidget(vhead)
+            for section, engine, specs in VOICE_MODEL_SPECS:
+                shead = QLabel(f"&nbsp;&nbsp;&nbsp;&nbsp;{engine}")
+                shead.setProperty("role", "muted")
+                box.addWidget(shead)
+                for field, label, kind, suffix in specs:
+                    box.addWidget(
+                        self._voice_model_row(
+                            char_path, vid, raw, section, field, label, kind, suffix
+                        )
+                    )
+        return card
+
+    def _voice_model_row(
+        self,
+        char_path: Path,
+        voice_id: str,
+        raw_voice: dict,
+        section: str,
+        field: str,
+        label: str,
+        kind: str,
+        suffix: str,
+    ) -> QWidget:
+        line = QWidget()
+        h = QHBoxLayout(line)
+        h.setContentsMargins(36, 6, 14, 6)
+        h.addWidget(QLabel(label), 1)
+        current = voice_field_value(raw_voice, section, field)
+        if kind == "int":
+            w = QSpinBox()
+            w.setRange(-24, 24)
+            try:
+                w.setValue(int(current))
+            except (TypeError, ValueError):
+                w.setValue(0)
+            getter = lambda w=w: int(w.value())
+            h.addWidget(w)
+        else:
+            w = QLineEdit(str(current or ""))
+            w.setMinimumWidth(260)
+            w.setMaximumWidth(360)
+            getter = lambda w=w: w.text().strip()
+            h.addWidget(w, 1)
+            if kind == "path":
+                browse = QPushButton("浏览…")
+                browse.clicked.connect(
+                    lambda _=False, w=w, sfx=suffix: self._browse_voice_file(w, sfx)
+                )
+                h.addWidget(browse)
+        line.setObjectName("fieldRow")
+        line.setStyleSheet(f"QWidget#fieldRow {{ border-bottom: 1px solid {ui_theme.COLORS['line2']}; }}")
+        self._voice_fields.append(
+            {
+                "char_path": char_path,
+                "voice_id": voice_id,
+                "section": section,
+                "field": field,
+                "getter": getter,
+            }
+        )
+        return line
+
+    def _browse_voice_file(self, line_edit: QLineEdit, suffix: str) -> None:
+        current = line_edit.text().strip()
+        start_dir = str(PROJECT_ROOT)
+        if current:
+            candidate = Path(current).expanduser()
+            if not candidate.is_absolute():
+                candidate = PROJECT_ROOT / candidate
+            if candidate.parent.is_dir():
+                start_dir = str(candidate.parent)
+        name_filter = f"模型/音频 (*{suffix});;所有文件 (*)" if suffix else "所有文件 (*)"
+        path, _ = QFileDialog.getOpenFileName(self, "选择文件", start_dir, name_filter)
+        if path:
+            line_edit.setText(project_relative_path(path))
+
+    def _collect_voice_edits(self) -> dict[Path, dict[str, dict]]:
+        out: dict[Path, dict[str, dict]] = {}
+        for item in self._voice_fields:
+            edits = out.setdefault(item["char_path"], {})
+            sections = edits.setdefault(item["voice_id"], {})
+            fields = sections.setdefault(item["section"], {})
+            fields[item["field"]] = item["getter"]()
+        return out
 
     def _build_overview(self) -> QWidget:
         page, layout = self._page_shell("总览", "确认各项服务状态，然后启动。")
@@ -819,7 +1098,13 @@ class Launcher(QMainWindow):
             self._env_file.load()
             self._env_file.save(updates)
             self._env.update(updates)
+        changed_voices = False
+        for char_path, edits in self._collect_voice_edits().items():
+            if save_voice_edits(char_path, edits):
+                changed_voices = True
         self._dirty_label.setText("配置已保存")
+        if changed_voices:
+            self._refresh_characters()
 
     def _on_save(self) -> None:
         self._persist()

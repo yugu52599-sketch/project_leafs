@@ -149,7 +149,8 @@ def _build_form(rows: dict[str, _FieldRow]) -> QWidget:
             row.widget.setMinimumWidth(230)
             row.widget.setMaximumWidth(300)
         h.addWidget(row.widget)
-        line.setStyleSheet(f"border-bottom: 1px solid {ui_theme.COLORS['line2']};")
+        line.setObjectName("fieldRow")
+        line.setStyleSheet(f"QWidget#fieldRow {{ border-bottom: 1px solid {ui_theme.COLORS['line2']}; }}")
         layout.addWidget(line)
     layout.addStretch(1)
     return _wrap_scroll(container)
@@ -250,7 +251,11 @@ class Launcher(QMainWindow):
 
         # ── top bar: brand + horizontal text nav + save state ──
         top = QWidget()
-        top.setStyleSheet(f"background: {ui_theme.COLORS['paper']}; border-bottom: 1px solid {ui_theme.COLORS['line']};")
+        top.setObjectName("topBar")
+        top.setStyleSheet(
+            f"QWidget#topBar {{ background: {ui_theme.COLORS['paper']};"
+            f" border-bottom: 1px solid {ui_theme.COLORS['line']}; }}"
+        )
         top_layout = QHBoxLayout(top)
         top_layout.setContentsMargins(20, 10, 20, 8)
         top_layout.setSpacing(18)
@@ -326,7 +331,8 @@ class Launcher(QMainWindow):
 
     def _page_shell(self, title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
         page = QWidget()
-        page.setStyleSheet(f"background: {ui_theme.COLORS['paper']};")
+        page.setObjectName("page")
+        page.setStyleSheet(f"QWidget#page {{ background: {ui_theme.COLORS['paper']}; }}")
         layout = QVBoxLayout(page)
         layout.setContentsMargins(24, 18, 24, 12)
         layout.setSpacing(4)
@@ -371,7 +377,8 @@ class Launcher(QMainWindow):
             else:
                 s.setProperty("role", "muted")
             h.addWidget(s)
-            row.setStyleSheet(f"border-bottom: 1px solid {ui_theme.COLORS['line2']};")
+            row.setObjectName("statusRow")
+            row.setStyleSheet(f"QWidget#statusRow {{ border-bottom: 1px solid {ui_theme.COLORS['line2']}; }}")
             box_layout.addWidget(row)
 
         api_key = env.get("OPENAI_API_KEY", "")
@@ -475,7 +482,8 @@ class Launcher(QMainWindow):
                 add.setEnabled(bool(pack.desktop))
                 add.clicked.connect(lambda _=False, c=cid: self._toggle_active(c))
                 h.addWidget(add)
-            row.setStyleSheet(f"border-bottom: 1px solid {ui_theme.COLORS['line2']};")
+            row.setObjectName("charRow")
+            row.setStyleSheet(f"QWidget#charRow {{ border-bottom: 1px solid {ui_theme.COLORS['line2']}; }}")
             self._chars_list.addWidget(row)
 
     def _move_active(self, cid: str, delta: int) -> None:
@@ -499,7 +507,8 @@ class Launcher(QMainWindow):
 
     def _build_brain(self) -> QWidget:
         page = QWidget()
-        page.setStyleSheet(f"background: {ui_theme.COLORS['paper']};")
+        page.setObjectName("page")
+        page.setStyleSheet(f"QWidget#page {{ background: {ui_theme.COLORS['paper']}; }}")
         outer = QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
         inner = QWidget()

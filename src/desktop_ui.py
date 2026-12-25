@@ -7,6 +7,8 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import subprocess
+import sys
 from threading import Thread
 import time
 from urllib.parse import urlencode
@@ -14,9 +16,23 @@ from urllib.request import urlretrieve
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Qt
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLineEdit, QMenu, QPushButton, QWidget
 
-from src.ui_protocol import assign_windows, parse_command_line, window_size_for
+from src import ui_theme
+from src.ui_protocol import assign_windows, menu_actions, parse_command_line, window_size_for
+
+_ACTION_LABELS = {
+    "group_chat": "她们聊聊",
+    "stop_chat": "停止闲聊",
+    "text_input": "打字输入",
+    "interrupt": "打断",
+    "agent": "让她帮忙…",
+    "detach": "拆出窗口",
+    "attach": "收回窗口",
+    "settings": "设置",
+    "toggle_awareness": "暂停/恢复感知",
+    "quit": "退出",
+}
 
 
 def _ensure_ui_libs(ui_dir: Path) -> None:
@@ -148,11 +164,15 @@ class _CharWindow(QWidget):
         y: int,
         project_root: Path,
         static_server: _LocalStaticServer,
+        menu_state_provider=None,
+        on_menu_action=None,
     ) -> None:
         super().__init__()
         self._project_root = project_root
         self._static_server = static_server
         self.char_ids = [d["id"] for d in char_defs]
+        self._menu_state_provider = menu_state_provider
+        self._on_menu_action = on_menu_action
 
         self.setWindowTitle("Project Leaf")
         self.setWindowFlags(
@@ -180,8 +200,36 @@ class _CharWindow(QWidget):
         self._drag_handle.raise_()
         self._page_loaded = False
         self._web.loadFinished.connect(lambda ok: setattr(self, "_page_loaded", True))
+        # Right-click menu handled by Qt (not the web view's default menu).
+        self._web.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._web.customContextMenuRequested.connect(self._show_context_menu)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._show_context_menu)
 
         self.load_chars(char_defs)
+
+    def _char_at(self, x: float) -> str:
+        n = max(1, len(self.char_ids))
+        idx = min(n - 1, max(0, int(x / max(1, self.width() / n))))
+        return self.char_ids[idx] if self.char_ids else ""
+
+    def _show_context_menu(self, pos) -> None:
+        if not self.char_ids or self._menu_state_provider is None or self._on_menu_action is None:
+            return
+        target = self._char_at(pos.x())
+        state = self._menu_state_provider(target)
+        actions = menu_actions(state)
+        menu = QMenu(self)
+        for act in actions:
+            menu.addAction(_ACTION_LABELS.get(act, act))
+        chosen = menu.exec(self.mapToGlobal(pos))
+        if chosen is None:
+            return
+        label = chosen.text()
+        for act in actions:
+            if _ACTION_LABELS.get(act, act) == label:
+                self._on_menu_action(act, target)
+                break
 
     def _model_url(self, rel_path: str) -> str:
         try:
@@ -225,6 +273,81 @@ class _CharWindow(QWidget):
             self._web.page().runJavaScript(script)
 
 
+class _InputBar(QWidget):
+    """On-demand input bar (underline style) shown only when the user wants to type."""
+
+    def __init__(self, on_submit, on_interrupt) -> None:
+        super().__init__()
+        self._on_submit = on_submit
+        self._on_interrupt = on_interrupt
+        self._stop_mode = False
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        c = ui_theme.COLORS
+        self.setStyleSheet(
+            f"QWidget {{ background: {c['paper_raised']}; border: 1px solid {c['border']}; border-radius: 6px; }}"
+            f"QLineEdit {{ background: transparent; border: none; border-bottom: 1px solid {c['muted']};"
+            f" border-radius: 0; padding: 4px 2px; color: {c['ink']}; font-size: 13px; }}"
+            f"QPushButton {{ background: transparent; border: none; color: {c['ink']}; padding: 4px 8px; }}"
+            f"QPushButton:hover {{ color: {c['accent']}; }}"
+        )
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 6, 6, 6)
+        layout.setSpacing(6)
+        self._line = QLineEdit()
+        self._line.setPlaceholderText("说点什么…")
+        self._line.returnPressed.connect(self._submit)
+        self._line.installEventFilter(self)
+        layout.addWidget(self._line, 1)
+        self._btn = QPushButton("发送 →")
+        self._btn.clicked.connect(self._click)
+        layout.addWidget(self._btn)
+        self.resize(330, 42)
+
+    def eventFilter(self, obj, event):  # noqa: N802
+        if obj is self._line and event.type() == event.Type.KeyPress:
+            if event.key() == Qt.Key.Key_Escape:
+                self.hide()
+                return True
+        return super().eventFilter(obj, event)
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        if not self.isActiveWindow():
+            self.hide()
+
+    def set_stop_mode(self, stop_mode: bool) -> None:
+        self._stop_mode = stop_mode
+        self._btn.setText("停止" if stop_mode else "发送 →")
+
+    def show_for(self, cx: int, cy: int) -> None:
+        self.move(int(cx - self.width() / 2), int(cy))
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._line.setFocus()
+
+    def _submit(self) -> None:
+        text = self._line.text().strip()
+        if not text:
+            self.hide()
+            return
+        self._line.clear()
+        self.hide()
+        self._on_submit(text)
+
+    def _click(self) -> None:
+        if self._stop_mode:
+            self.hide()
+            self._on_interrupt()
+        else:
+            self._submit()
+
+
 class DesktopController(QObject):
     """Owns the main window and detached character windows; syncs state + window commands."""
 
@@ -255,6 +378,7 @@ class DesktopController(QObject):
         self._last_timestamp = -1
         self._last_state: dict[str, dict] = {}
         self._cmd_read_pos = 0
+        self._input_bar = _InputBar(self._submit_text, self._request_interrupt)
 
         self._sync_windows()
         self._timer = QTimer(self)
@@ -290,6 +414,8 @@ class DesktopController(QObject):
                 py,
                 self._project_root,
                 self._static_server,
+                menu_state_provider=self._menu_state,
+                on_menu_action=self._handle_action,
             )
             self._windows[key] = win
             win.show()
@@ -300,6 +426,65 @@ class DesktopController(QObject):
                 main.resize(wx, wy)
 
     # ── state sync ───────────────────────────────────────────
+    def _append_command(self, payload: dict) -> None:
+        payload = dict(payload)
+        payload.setdefault("timestamp", int(time.time() * 1000))
+        try:
+            self._command_path.parent.mkdir(parents=True, exist_ok=True)
+            with self._command_path.open("a", encoding="utf-8") as fp:
+                fp.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+
+    def _submit_text(self, text: str) -> None:
+        self._append_command({"type": "text", "text": text})
+
+    def _request_interrupt(self) -> None:
+        self._append_command({"type": "interrupt"})
+
+    def _menu_state(self, target: str) -> dict:
+        chars = {}
+        for cid in self._order:
+            chars[cid] = dict(self._last_state.get(cid, {"status": "idle", "emotion": "", "voice": ""}))
+        return {
+            "characters": chars,
+            "target": target,
+            "detached": set(self._detached),
+            "chatting": False,
+        }
+
+    def _handle_action(self, action: str, target: str) -> None:
+        if action == "group_chat":
+            self._append_command({"type": "group_chat_start"})
+        elif action == "stop_chat":
+            self._append_command({"type": "group_chat_stop"})
+        elif action == "interrupt":
+            self._append_command({"type": "interrupt"})
+        elif action == "agent":
+            self._append_command({"type": "work_mode_on"})
+        elif action == "toggle_awareness":
+            self._append_command({"type": "toggle_awareness"})
+        elif action == "detach":
+            self._append_command({"type": f"detach:{target}"})
+        elif action == "attach":
+            self._append_command({"type": f"attach:{target}"})
+        elif action == "settings":
+            try:
+                subprocess.Popen([sys.executable, "-m", "src.launcher"], cwd=str(self._project_root))
+            except OSError as exc:
+                print(f"[UI] 无法打开设置: {exc}")
+        elif action == "quit":
+            self._append_command({"type": "quit"})
+        elif action == "text_input":
+            status = str((self._last_state.get(target) or {}).get("status", "idle"))
+            self._input_bar.set_stop_mode(status in ("thinking", "speaking", "working"))
+            win = None
+            for key in self._window_keys_for(target):
+                win = self._windows.get(key)
+                break
+            if win is not None:
+                self._input_bar.show_for(win.x() + win.width() // 2, win.y() + win.height() - 54)
+
     def _window_keys_for(self, char_id: str) -> list[str]:
         return [key for key, win in self._windows.items() if char_id in win.char_ids]
 
@@ -423,6 +608,7 @@ def main() -> None:
         char_defs = []
 
     app = QApplication([])
+    app.setStyleSheet(ui_theme.qss())
     controller = DesktopController(
         state_path=Path(args.state),
         command_path=Path(args.commands),

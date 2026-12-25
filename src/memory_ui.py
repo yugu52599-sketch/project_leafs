@@ -19,7 +19,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src import ui_theme
 from src.memory_manager import MemoryStore
+
+_C = ui_theme.COLORS
 
 
 class _MemoryDetailDialog(QDialog):
@@ -33,8 +36,8 @@ class _MemoryDetailDialog(QDialog):
         self.setWindowTitle(f"记忆详情 — {entry.date}")
         self.resize(600, 400)
         self.setStyleSheet(
-            "QDialog { background: #1e1e2e; color: #cdd6f4; }"
-            "QLabel { color: #a6adc8; }"
+            f"QDialog {{ background: {_C['paper']}; color: {_C['ink']}; }}"
+            f"QLabel {{ color: {_C['muted']}; }}"
         )
 
         layout = QVBoxLayout(self)
@@ -43,11 +46,11 @@ class _MemoryDetailDialog(QDialog):
         # Header info
         header = QHBoxLayout()
         id_label = QLabel(f"ID: {entry.id}")
-        id_label.setStyleSheet("color: #89b4fa; font-size: 11px;")
+        id_label.setStyleSheet(f"color: {_C['accent']}; font-size: 11px;")
         header.addWidget(id_label)
         header.addStretch()
         date_label = QLabel(entry.date)
-        date_label.setStyleSheet("color: #a6e3a1; font-size: 11px;")
+        date_label.setStyleSheet(f"color: {_C['accent']}; font-size: 11px;")
         header.addWidget(date_label)
         layout.addLayout(header)
 
@@ -55,10 +58,10 @@ class _MemoryDetailDialog(QDialog):
         self._editor = QPlainTextEdit()
         self._editor.setPlainText(entry.summary)
         self._editor.setStyleSheet(
-            "QPlainTextEdit { background: #313244; color: #cdd6f4;"
-            " border: 1px solid #45475a; border-radius: 4px;"
+            f"QPlainTextEdit {{ background: {_C['paper_raised']}; color: {_C['ink']};"
+            f" border: 1px solid {_C['line']}; border-radius: 4px;"
             " font-size: 13px; line-height: 1.6; padding: 8px; }"
-            "QPlainTextEdit:focus { border-color: #89b4fa; }"
+            f"QPlainTextEdit:focus {{ border-color: {_C['accent']}; }}"
         )
         layout.addWidget(self._editor, 1)
 
@@ -106,8 +109,8 @@ class MemoryPanel(QWidget):
         self._list = QListWidget()
         self._list.setAlternatingRowColors(True)
         self._list.setStyleSheet(
-            "QListWidget::item { padding: 8px 4px; border-bottom: 1px solid #45475a; min-height: 48px; }"
-            "QListWidget::item:alternate { background: #252536; }"
+            f"QListWidget::item {{ padding: 8px 4px; border-bottom: 1px solid {_C['line']}; min-height: 48px; }}"
+            f"QListWidget::item:alternate {{ background: {_C['hover']}; }}"
         )
         self._list.setSpacing(2)
         self._list.currentItemChanged.connect(self._on_selection_changed)
@@ -120,9 +123,9 @@ class MemoryPanel(QWidget):
         self._edit.setMaximumHeight(280)
         self._edit.setPlaceholderText("← 点击左侧条目查看完整内容，可在此直接编辑...")
         self._edit.setStyleSheet(
-            "QTextEdit { background: #313244; color: #cdd6f4; border: 1px solid #45475a;"
-            " border-radius: 4px; font-size: 13px; padding: 6px; }"
-            "QTextEdit:focus { border-color: #89b4fa; }"
+            f"QTextEdit {{ background: {_C['paper_raised']}; color: {_C['ink']}; border: 1px solid {_C['line']};"
+            f" border-radius: 4px; font-size: 13px; padding: 6px; }}"
+            f"QTextEdit:focus {{ border-color: {_C['accent']}; }}"
         )
         layout.addWidget(self._edit)
 
@@ -136,7 +139,7 @@ class MemoryPanel(QWidget):
         btn_row.addWidget(detail_btn)
         btn_row.addStretch()
         delete_btn = QPushButton("删除选中")
-        delete_btn.setStyleSheet("QPushButton { color: #f38ba8; }")
+        delete_btn.setStyleSheet(f"QPushButton {{ color: {_C['warn']}; }}")
         delete_btn.clicked.connect(self._on_delete)
         btn_row.addWidget(delete_btn)
         layout.addLayout(btn_row)
@@ -248,21 +251,21 @@ class _MemoryItemWidget(QWidget):
         layout.addWidget(cb)
 
         date_label = QLabel(entry.date)
-        date_label.setStyleSheet("color: #89b4fa; font-size: 11px; min-width: 120px;")
+        date_label.setStyleSheet(f"color: {_C['accent']}; font-size: 11px; min-width: 120px;")
         layout.addWidget(date_label)
 
         group_name = getattr(entry, "group_name", "") or ""
         group_id = getattr(entry, "group_id", "") or ""
         if group_name or group_id:
             tag_label = QLabel(group_name or f"群{group_id}")
-            tag_label.setStyleSheet("color: #f9e2af; font-size: 11px; min-width: 80px;")
+            tag_label.setStyleSheet(f"color: {_C['muted']}; font-size: 11px; min-width: 80px;")
             tag_label.setToolTip(f"group_id={group_id}" if group_id else "")
             layout.addWidget(tag_label)
 
         # Show a slightly longer preview; full content visible on click
         preview = entry.summary[:100] + "…" if len(entry.summary) > 100 else entry.summary
         full_label = QLabel(preview)
-        full_label.setStyleSheet("color: #cdd6f4;")
+        full_label.setStyleSheet(f"color: {_C['ink']};")
         full_label.setWordWrap(True)
         full_label.setMinimumHeight(32)
         layout.addWidget(full_label, 1)

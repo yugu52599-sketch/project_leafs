@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 from src import ui_theme
 from src.characters import load_characters, memory_path, voice_configs
 from src.config_schema import SCHEMA, FieldSpec
-from src.env_file import EnvFile
+from src.env_file import EnvFile, write_private
 from src.memory_manager import MemoryStore
 from src.memory_ui import MemoryPanel
 from src.providers import (
@@ -589,9 +589,9 @@ class Launcher(QMainWindow):
             data = json.loads(Path(path).read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("格式不正确")
-            (PROJECT_ROOT / "runtime").mkdir(parents=True, exist_ok=True)
-            (PROJECT_ROOT / "runtime" / "providers.json").write_text(
-                json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+            write_private(
+                PROJECT_ROOT / "runtime" / "providers.json",
+                json.dumps(data, ensure_ascii=False, indent=2),
             )
             self._providers.load()
             self._refresh_profiles()

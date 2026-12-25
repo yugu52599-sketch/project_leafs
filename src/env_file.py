@@ -2,8 +2,27 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
+
+
+def write_private(path: Path, text: str) -> None:
+    """Atomically write *text* to *path* with owner-only permissions (0o600)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        fd = os.open(tmp, flags, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
 
 
 class EnvFile:
@@ -45,4 +64,4 @@ class EnvFile:
                     self._lines.append("\n")
                 self._lines.append(new_line)
                 self._key_index[key] = len(self._lines) - 1
-        self._path.write_text("".join(self._lines), encoding="utf-8")
+        write_private(self._path, "".join(self._lines))

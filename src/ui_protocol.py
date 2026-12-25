@@ -32,3 +32,19 @@ def parse_command_line(line: str) -> dict | None:
 def window_size_for(count: int, base: tuple[int, int] = (360, 500), per_extra: int = 320) -> tuple[int, int]:
     n = max(1, int(count))
     return (base[0] + per_extra * (n - 1), base[1])
+
+
+def menu_actions(state: dict) -> list[str]:
+    """Build the right-click menu action list for the targeted character."""
+    chars = state.get("characters") or {}
+    target = state.get("target")
+    status = str((chars.get(target) or {}).get("status", "idle"))
+    detached = state.get("detached") or set()
+    actions: list[str] = []
+    actions.append("stop_chat" if state.get("chatting") else "group_chat")
+    actions.append("interrupt" if status in ("thinking", "speaking", "working") else "text_input")
+    actions.append("agent")
+    if len(chars) > 1:
+        actions.append("attach" if target in detached else "detach")
+    actions.extend(["settings", "toggle_awareness", "quit"])
+    return actions

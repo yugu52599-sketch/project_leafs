@@ -44,7 +44,7 @@ class VoicePipeline:
             return
         try:
             emo = detect_emotion_for_voice(text, voice_mode)
-            if emo.get("ref_wav"):
+            if emo.get("ref_wav") or getattr(self._speaker, "emotion_without_ref", False):
                 self._speaker.update_emotion(emo)
         except Exception:  # noqa: BLE001
             pass

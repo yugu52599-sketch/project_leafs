@@ -232,9 +232,11 @@ def detect_emotion_for_voice(text: str, voice_mode: str = "mutsumi") -> dict:
             if r["character"] == voice_mode and r["emotion"] == "normal"
         ]
     if not candidates:
-        # Ultimate fallback
+        # Ultimate fallback: no reference audio for this character, but still
+        # report the detected emotion so speakers without ref audio (e.g. RVC
+        # prosody) can react to it.
         return {
-            "emotion": "normal",
+            "emotion": emotion,
             "ref_wav": "",
             "prompt_text": "",
             "prompt_lang": "ja",

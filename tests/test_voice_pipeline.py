@@ -99,5 +99,28 @@ class VoicePipelineTests(unittest.TestCase):
         self.assertEqual(played, [])
 
 
+class EmotionWithoutRefSpeaker(FakeSpeaker):
+    emotion_without_ref = True
+
+
+class EmotionGatingTests(unittest.TestCase):
+    def test_emotion_without_ref_speaker_gets_update(self):
+        speaker = EmotionWithoutRefSpeaker()
+        vp = VoicePipeline(
+            speaker, voice_mode="sakiko", emotion_enabled=True,
+            player=lambda d, s, e: None,
+        )
+        vp.run(iter(["太好了！太棒了！"]), threading.Event())
+        self.assertEqual(len(speaker.emotions), 1)
+        self.assertEqual(speaker.emotions[0]["emotion"], "excited")
+
+    def test_detector_fallback_returns_real_emotion(self):
+        from src.emotion_detector import detect_emotion_for_voice
+
+        result = detect_emotion_for_voice("太好了！太棒了！", "sakiko")
+        self.assertEqual(result["emotion"], "excited")
+        self.assertEqual(result["ref_wav"], "")
+
+
 if __name__ == "__main__":
     unittest.main()

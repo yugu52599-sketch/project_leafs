@@ -98,6 +98,36 @@ class VoicePipelineTests(unittest.TestCase):
         self.assertIn("我是睦。", text)
         self.assertEqual(played, [])
 
+    def test_run_waits_until_playback_finished(self):
+        speaker = FakeSpeaker(delay=0.05)
+        ev = threading.Event()
+        finished = []
+
+        def player(data, sr, e):
+            time.sleep(0.2)
+            finished.append(1)
+
+        vp = VoicePipeline(speaker, player=player)
+        vp.run(iter(["你好呀。", "我是睦。"]), ev)
+        # the next speaker must not start while this audio is still playing
+        self.assertGreaterEqual(len(finished), 2)
+
+    def test_interrupt_while_playing_returns_promptly(self):
+        speaker = FakeSpeaker(delay=0.5)
+        ev = threading.Event()
+        played = []
+
+        def player(data, sr, e):
+            played.append(1)
+            e.set()              # user interrupts while this chunk plays
+            time.sleep(0.05)     # sd.stop() unblocks sd.wait() quickly
+
+        vp = VoicePipeline(speaker, player=player)
+        t0 = time.monotonic()
+        vp.run(iter(["第一部分。", "第二部分。"]), ev)
+        self.assertLess(time.monotonic() - t0, 2.5)
+        self.assertEqual(len(played), 1)
+
 
 class EmotionWithoutRefSpeaker(FakeSpeaker):
     emotion_without_ref = True

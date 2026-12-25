@@ -82,6 +82,7 @@ SCHEMA: tuple[FieldSpec, ...] = (
     FieldSpec("GROUP_CHIME_PROBABILITY", "group", "接话概率", "float", "0.35", ""),
     FieldSpec("GROUP_MAX_CHIME_CHAIN", "group", "最多连续接话", "int", "2", ""),
     FieldSpec("GROUP_CHAT_MAX_ROUNDS", "group", "自聊最多发言", "int", "6", ""),
+    FieldSpec("GROUP_CHAT_TURN_GAP", "group", "发言间隔 (秒)", "float", "0.8", "相邻两次发言之间的停顿（等上一句语音播完后再算）"),
     FieldSpec("GROUP_CHAT_TRIGGER_KEYWORDS", "group", "自聊触发词", "str", "你们聊聊,你们说说话,你们互相聊聊", "逗号分隔"),
     # ── 桌面 UI ──
     FieldSpec("ENABLE_DESKTOP_UI", "ui", "显示桌宠", "bool", "true", ""),

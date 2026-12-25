@@ -64,6 +64,7 @@ class Settings:
     group_chime_probability: float
     group_max_chime_chain: int
     group_chat_max_rounds: int
+    group_chat_turn_gap: float
     group_chat_trigger_keywords: list[str]
     screen_awareness_enabled: bool
     screen_awareness_interval_seconds: int
@@ -373,6 +374,7 @@ def load_settings() -> Settings:
         group_chime_probability=min(1.0, max(0.0, _to_float(os.getenv("GROUP_CHIME_PROBABILITY", "0.35"), 0.35))),
         group_max_chime_chain=max(0, int(os.getenv("GROUP_MAX_CHIME_CHAIN", "2"))),
         group_chat_max_rounds=max(1, int(os.getenv("GROUP_CHAT_MAX_ROUNDS", "6"))),
+        group_chat_turn_gap=min(5.0, max(0.0, _to_float(os.getenv("GROUP_CHAT_TURN_GAP", "0.8"), 0.8))),
         group_chat_trigger_keywords=_to_list(
             os.getenv("GROUP_CHAT_TRIGGER_KEYWORDS", "你们聊聊,你们说说话,你们互相聊聊"),
             ("你们聊聊", "你们说说话", "你们互相聊聊"),

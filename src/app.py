@@ -411,6 +411,7 @@ def main() -> None:
         chime_probability=settings.group_chime_probability,
         max_chain=settings.group_max_chime_chain,
         max_rounds=settings.group_chat_max_rounds,
+        turn_gap=settings.group_chat_turn_gap,
     )
 
     # ── desktop UI + console ──

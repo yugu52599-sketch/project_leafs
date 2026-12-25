@@ -91,6 +91,7 @@ SCREEN_AWARENESS_ENABLED=true
 SCREEN_AWARENESS_INTERVAL_SECONDS=45
 GROUP_CHIME_PROBABILITY=0.35
 GROUP_MAX_CHIME_CHAIN=2
+GROUP_CHAT_TURN_GAP=0.8            # 相邻发言间隔（秒），等上一句语音播完后再算
 
 # 语音（仅输出）
 TTS_PROVIDER=rvc                   # rvc（默认）| gpt_sovits | pyttsx3

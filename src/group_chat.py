@@ -105,7 +105,9 @@ class GroupChatOrchestrator:
         chime_probability: float = 0.35,
         max_chain: int = 2,
         max_rounds: int = 6,
+        turn_gap: float = 0.0,
         rng=random.random,
+        sleep=time.sleep,
     ) -> None:
         self._chars = list(chars)
         self._by_id = {c.id: c for c in self._chars}
@@ -116,11 +118,29 @@ class GroupChatOrchestrator:
         self._chime_probability = float(chime_probability)
         self._max_chain = max(0, int(max_chain))
         self._max_rounds = max(1, int(max_rounds))
+        self._turn_gap = max(0.0, float(turn_gap))
         self._rng = rng
+        self._sleep = sleep
         self._stopped = False
 
     def stop(self) -> None:
         self._stopped = True
+
+    def _pause(self, stop_event) -> bool:
+        """Silence between two consecutive speeches so the dialogue has a natural gap.
+
+        Returns False if the chat was stopped while waiting.
+        """
+        if self._turn_gap > 0:
+            end = time.monotonic() + self._turn_gap
+            while True:
+                if stop_event.is_set() or self._stopped:
+                    return False
+                left = end - time.monotonic()
+                if left <= 0:
+                    break
+                self._sleep(min(0.05, left))
+        return not (stop_event.is_set() or self._stopped)
 
     def _display(self, cid: str) -> str:
         c = self._by_id.get(cid)
@@ -155,14 +175,19 @@ class GroupChatOrchestrator:
             "只输出你自己的台词，不要替别人说话。"
         )
 
-    def _chime_loop(self, primary_id: str, stop_event) -> None:
+    def _chime_loop(self, primary_id: str, stop_event, after_speech: bool = True) -> None:
         others = [c for c in self._chars if c.id != primary_id]
         if not others or self._max_chain <= 0:
             return
         chain = 0
         remaining = list(others)
         last = primary_id
+        need_gap = after_speech
         while remaining and chain < self._max_chain and not stop_event.is_set() and not self._stopped:
+            if need_gap:
+                if not self._pause(stop_event):
+                    break
+                need_gap = False
             c = remaining.pop(0)
             if self._rng() >= self._chime_probability:
                 continue
@@ -172,6 +197,7 @@ class GroupChatOrchestrator:
             self._deliver(c.id, text, stop_event)
             chain += 1
             last = c.id
+            need_gap = True
             remaining = [o for o in others if o.id != c.id]
 
     def handle_user_message(self, text: str, stop_event) -> None:
@@ -185,9 +211,10 @@ class GroupChatOrchestrator:
             "只输出你自己的台词，不要替别人说话。"
         )
         reply = self._get_reply(primary, instruction, stop_event)
-        if reply and not is_pass_reply(reply):
+        delivered = bool(reply and not is_pass_reply(reply))
+        if delivered:
             self._deliver(primary, reply, stop_event)
-        self._chime_loop(primary, stop_event)
+        self._chime_loop(primary, stop_event, after_speech=delivered)
 
     def _next_speakers(self, last_id: str) -> list[CharacterPack]:
         """Everyone except the last speaker, starting right after them in character order."""
@@ -215,9 +242,14 @@ class GroupChatOrchestrator:
             return
         spoken = 1
         last = opener.id
+        need_gap = True     # audible pause between the opener and the next turn
         # Take turns: everyone except the last speaker gets a chance (gated by
         # chime_probability); the first one who speaks becomes the new "last".
         while not stop_event.is_set() and not self._stopped and spoken < self._max_rounds:
+            if need_gap:
+                if not self._pause(stop_event):
+                    break
+                need_gap = False
             spoke = False
             for c in self._next_speakers(last):
                 if stop_event.is_set() or self._stopped:
@@ -230,6 +262,7 @@ class GroupChatOrchestrator:
                 self._deliver(c.id, reply, stop_event)
                 spoken += 1
                 last = c.id
+                need_gap = True
                 spoke = True
                 break
             if not spoke:

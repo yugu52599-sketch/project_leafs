@@ -170,7 +170,15 @@ class VoicePipeline:
             if use_tts:
                 synth_q.put(None)
                 synth_thread.join(timeout=5.0)
-                play_thread.join(timeout=5.0)
+                # Wait until playback has really finished: the next speaker must not
+                # start (sd.play cuts the previous sound) while this audio is playing.
+                # On stop_event (user interrupt) only wait briefly — sd.stop() already
+                # silenced the output and the play worker drains skipped chunks.
+                while play_thread.is_alive():
+                    if stop_event.is_set():
+                        play_thread.join(timeout=1.0)
+                        break
+                    play_thread.join(timeout=0.25)
 
         visible = "".join(pieces).strip()
         try:

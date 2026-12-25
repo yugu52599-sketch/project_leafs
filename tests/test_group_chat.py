@@ -1,4 +1,5 @@
 import threading
+import time
 import unittest
 
 from src.characters import CharacterPack
@@ -217,6 +218,62 @@ class OrchestratorTests(unittest.TestCase):
         self.assertGreaterEqual(len(speakers), 2)
         for prev, cur in zip(speakers, speakers[1:]):
             self.assertNotEqual(prev, cur)
+
+    def test_turn_gap_between_self_chat_speeches(self):
+        chars = _chars()
+        spoke_at = []
+
+        def speak_fn(cid, text, stop_event):
+            spoke_at.append(time.monotonic())
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(),
+            lambda cid, t, ins, e: "开场白" if "开场者" in ins else "接话",
+            speak_fn,
+            chime_probability=1.0, max_chain=2, max_rounds=3, turn_gap=0.06, rng=lambda: 0.0,
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertEqual(len(spoke_at), 3)
+        for a, b in zip(spoke_at, spoke_at[1:]):
+            self.assertGreaterEqual(b - a, 0.05)
+
+    def test_turn_gap_between_reply_and_chime(self):
+        chars = _chars()
+        spoke_at = []
+
+        def reply_fn(cid, t, ins, e):
+            return "主回复" if "主回应" in ins else "接一句"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda cid, text, stop_event: spoke_at.append((cid, time.monotonic())),
+            chime_probability=1.0, max_chain=2, max_rounds=4, turn_gap=0.06, rng=lambda: 0.0,
+        )
+        orch.handle_user_message("你好", threading.Event())
+        self.assertEqual([c for c, _ in spoke_at], ["mutsumi", "sakiko"])
+        self.assertGreaterEqual(spoke_at[1][1] - spoke_at[0][1], 0.05)
+
+    def test_turn_gap_interrupted_by_stop(self):
+        chars = _chars()
+        stop = threading.Event()
+        spoken = []
+
+        def speak_fn(cid, text, stop_event):
+            spoken.append(cid)
+            timer = threading.Timer(0.1, stop_event.set)
+            timer.daemon = True
+            timer.start()
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(),
+            lambda cid, t, ins, e: "开场白" if "开场者" in ins else "接话",
+            speak_fn,
+            chime_probability=1.0, max_chain=2, max_rounds=6, turn_gap=5.0, rng=lambda: 0.0,
+        )
+        t0 = time.monotonic()
+        orch.start_self_chat(stop)
+        self.assertEqual(spoken, ["mutsumi"])
+        self.assertLess(time.monotonic() - t0, 1.5)
 
     def test_own_lines_cleaned_of_other_speakers(self):
         chars = _chars()

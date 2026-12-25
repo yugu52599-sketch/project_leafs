@@ -39,6 +39,7 @@ class ConfigLoadTests(unittest.TestCase):
         self.assertEqual(s.screen_awareness_interval_seconds, 45)
         self.assertIs(s.screen_awareness_enabled, True)
         self.assertEqual(s.group_chime_probability, 0.35)
+        self.assertEqual(s.group_chat_turn_gap, 0.8)
         self.assertEqual(s.tts_idle_stop_seconds, 600)
         self.assertEqual(s.max_onscreen_characters, 3)
         self.assertEqual(s.max_detached_windows, 1)

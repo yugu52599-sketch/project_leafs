@@ -1,16 +1,20 @@
 import base64
 import io
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 import numpy as np
 import requests
 import soundfile as sf
 
 from src.rvc_server import (
+    RVCEngine,
     encode_wav_int16,
     extract_vc_audio,
     make_server,
+    resolve_allowed_path,
     validate_convert_payload,
 )
 
@@ -48,6 +52,34 @@ class PureHelperTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_convert_payload({"audio_wav_b64": "x"})
         validate_convert_payload({"audio_wav_b64": "x", "model_path": "m.pth"})
+
+
+class PathAllowlistTests(unittest.TestCase):
+    def test_resolve_allowed_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "characters"
+            good = root / "a" / "rvc" / "a.pth"
+            good.parent.mkdir(parents=True)
+            good.write_bytes(b"x")
+            self.assertEqual(resolve_allowed_path(str(good), [root], suffix=".pth"), good.resolve())
+            self.assertIsNone(resolve_allowed_path(str(Path(td) / "evil.pth"), [root], suffix=".pth"))
+            self.assertIsNone(
+                resolve_allowed_path(str(root / ".." / "evil.pth"), [root], suffix=".pth")
+            )
+            self.assertIsNone(resolve_allowed_path(str(good), [root], suffix=".index"))
+            self.assertIsNone(resolve_allowed_path("relative/missing.pth", [root], suffix=".pth"))
+
+    def test_engine_convert_rejects_outside_paths(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "characters"
+            root.mkdir()
+            engine = RVCEngine("RVC", device="cpu", tmp_dir=td, allowed_roots=[root])
+            with self.assertRaises(ValueError):
+                engine.convert({"audio_wav_b64": "eA==", "model_path": str(Path(td) / "evil.pth")})
+            good = root / "a.pth"
+            good.write_bytes(b"x")
+            with self.assertRaises(RuntimeError):  # allowed path, but engine not loaded yet
+                engine.convert({"audio_wav_b64": "eA==", "model_path": str(good)})
 
 
 class FakeEngine:

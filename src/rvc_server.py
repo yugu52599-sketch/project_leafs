@@ -87,13 +87,44 @@ def validate_convert_payload(payload) -> None:
         raise ValueError("缺少 model_path")
 
 
+def resolve_allowed_path(value: str, allowed_roots, suffix: str = "") -> Path | None:
+    """Resolve value and ensure it sits inside one of allowed_roots; None when not allowed."""
+    try:
+        path = Path(str(value)).expanduser().resolve()
+    except (OSError, ValueError):
+        return None
+    if suffix and path.suffix.lower() != suffix:
+        return None
+    for root in allowed_roots or ():
+        try:
+            root_path = Path(root).expanduser().resolve()
+        except (OSError, ValueError):
+            continue
+        if path == root_path or path.is_relative_to(root_path):
+            return path
+    return None
+
+
 class RVCEngine:
     """Single-process RVC engine that swaps the loaded model on demand."""
 
-    def __init__(self, rvc_dir: str, device: str = "cuda:0", tmp_dir: str | None = None) -> None:
+    def __init__(
+        self,
+        rvc_dir: str,
+        device: str = "cuda:0",
+        tmp_dir: str | None = None,
+        allowed_roots=None,
+    ) -> None:
         self.rvc_dir = str(Path(rvc_dir).resolve())
         self.device = str(device or "cuda:0")
         self.tmp_dir = Path(tmp_dir) if tmp_dir else Path(tempfile.gettempdir()) / "leaf_rvc_tmp"
+        if allowed_roots is None:
+            allowed_roots = [
+                _PROJECT_ROOT / "characters",
+                Path(self.rvc_dir) / "assets",
+                Path(self.rvc_dir) / "logs",
+            ]
+        self.allowed_roots = [Path(p).expanduser().resolve() for p in allowed_roots]
         self._config = None
         self._vc = None
         self._current_model = ""
@@ -156,17 +187,25 @@ class RVCEngine:
         del self._recent[2:]
 
     def convert(self, payload: dict) -> bytes:
-        if self._vc is None:
-            raise RuntimeError("RVC 引擎未加载")
         validate_convert_payload(payload)
-        model = Path(str(payload["model_path"])).expanduser().resolve()
+        # Only allow models/indices under the project's character packs (and
+        # RVC's own asset dirs) so a request cannot point torch.load elsewhere.
+        model = resolve_allowed_path(payload["model_path"], self.allowed_roots, suffix=".pth")
+        if model is None:
+            raise ValueError("非法的 model_path（必须是角色目录内的 .pth 模型）")
         if not model.is_file():
             raise ValueError(f"模型文件不存在：{model}")
+        index_path = ""
+        raw_index = payload.get("index_path") or ""
+        if raw_index:
+            idx = resolve_allowed_path(raw_index, self.allowed_roots, suffix=".index")
+            if idx is None:
+                raise ValueError("非法的 index_path（必须是角色目录内的 .index 索引）")
+            if idx.is_file():
+                index_path = str(idx)
+        if self._vc is None:
+            raise RuntimeError("RVC 引擎未加载")
         self._ensure_model(model)
-        index_path = str(payload.get("index_path") or "")
-        if index_path:
-            idx = Path(index_path).expanduser()
-            index_path = str(idx.resolve()) if idx.is_file() else ""
         raw_audio = base64.b64decode(payload["audio_wav_b64"])
         self.tmp_dir.mkdir(parents=True, exist_ok=True)
         in_path = self.tmp_dir / f"in_{uuid.uuid4().hex}.wav"

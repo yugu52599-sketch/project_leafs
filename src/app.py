@@ -9,16 +9,37 @@ import time
 
 import sounddevice as sd
 
-from src.characters import active_packs, build_self_recognition, voice_keyword_map
+from src.app_helpers import parse_input, should_auto_selfchat
+from src.characters import (
+    active_packs,
+    build_self_recognition,
+    memory_path,
+    voice_configs,
+    voice_keyword_map,
+)
 from src.config import load_character_settings, load_settings
+from src.emotion_detector import detect_emotion_for_voice
+from src.group_chat import (
+    GroupChatOrchestrator,
+    Transcript,
+    is_self_chat_trigger,
+    route_user_message,
+)
 from src.llm_client import ChatClient
+from src.llm_factory import create_client
 from src.memory_manager import MemoryStore, generate_summary
-from src.personality import detect_voice_request, inject_mortis_instruction
+from src.personality import (
+    detect_voice_request,
+    extract_visible_reply,
+    inject_mortis_instruction,
+    strip_mortis_prefix,
+)
 from src.prompt_helpers import build_user_text
+from src.providers import ProviderStore
 from src.screen_awareness import AwarenessLoop, ScreenAwareness
 from src.screen_capture import capture_screen_data_url
 from src.session_store import SessionStore
-from src.tts_engine import create_speaker, create_mortis_speaker
+from src.tts_manager import TTSManager
 from src.voice_pipeline import VoicePipeline
 
 
@@ -34,7 +55,7 @@ def _asks_screen(user_text: str) -> bool:
     return any(kw in lower for kw in _SCREEN_REQUEST_KEYWORDS)
 
 
-def _start_desktop_ui(settings, state_path: Path, command_path: Path) -> subprocess.Popen | None:
+def _start_desktop_ui(settings, state_path: Path, command_path: Path, chars_json: str = "") -> subprocess.Popen | None:
     if not settings.enable_desktop_ui:
         return None
     cmd = [
@@ -56,6 +77,8 @@ def _start_desktop_ui(settings, state_path: Path, command_path: Path) -> subproc
         "--y",
         str(settings.l2d_window_y),
     ]
+    if chars_json:
+        cmd.extend(["--characters", chars_json])
     try:
         return subprocess.Popen(cmd, cwd=Path.cwd())
     except OSError as exc:
@@ -63,23 +86,16 @@ def _start_desktop_ui(settings, state_path: Path, command_path: Path) -> subproc
         return None
 
 
-def _write_desktop_ui_state(state_path: Path, speaker: str, text: str, status: str = "idle") -> None:
+def _write_ui_state(state_path: Path, char_states: dict) -> None:
     payload = {
-        "speaker": speaker,
-        "text": text,
-        "status": status,
         "timestamp": int(time.time() * 1000),
+        "characters": char_states,
     }
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
 def _read_desktop_ui_command(command_path: Path, read_pos: int) -> tuple[dict | None, int]:
-    """Read the next unprocessed command line from the command file.
-
-    Uses offset-based forward-only reading — the UI process only appends,
-    so this is race-safe without any locking.
-    """
     try:
         with command_path.open("r", encoding="utf-8") as fp:
             fp.seek(read_pos)
@@ -93,12 +109,10 @@ def _read_desktop_ui_command(command_path: Path, read_pos: int) -> tuple[dict | 
     line = line.strip()
     if not line:
         return None, new_pos
-
     try:
         cmd = json.loads(line)
     except json.JSONDecodeError:
         return None, new_pos
-
     return cmd, new_pos
 
 
@@ -134,74 +148,216 @@ def _history_text(messages: list[dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
+def _desktop_chars_json(packs) -> str:
+    defs = []
+    for p in packs:
+        d = p.desktop or {}
+        l2d = d.get("live2d") or {}
+        defs.append(
+            {
+                "id": p.id,
+                "name": p.name,
+                "model_path": l2d.get("model_path", ""),
+                "idle_motion": l2d.get("idle_motion") or None,
+                "expressions": l2d.get("expressions") or {},
+                "motions": l2d.get("motions") or {},
+                "accent_color": p.accent_color,
+            }
+        )
+    return json.dumps(defs, ensure_ascii=False)
+
+
 def main() -> None:
+    runtime_dir = Path("runtime")
     raw_settings = load_settings()
+    providers = ProviderStore(runtime_dir / "providers.json")
+    providers.load()
+    providers.ensure_from_env(raw_settings.openai_api_key, raw_settings.openai_base_url, raw_settings.openai_model)
+
     packs = active_packs(Path("characters"), raw_settings.active_characters)
-    if packs and packs[0].desktop:
-        settings = load_character_settings(raw_settings, packs[0])
-    else:
-        settings = raw_settings
+    if not packs:
+        print("[角色] 没有可用的角色包（characters/<id>/character.json）。")
+        return
+    packs = packs[: raw_settings.max_onscreen_characters]
+    packs_by_id = {p.id: p for p in packs}
+    char_order = [p.id for p in packs]
+    primary = packs[0]
+    settings = load_character_settings(raw_settings, primary) if primary.desktop else raw_settings
+    char_settings = {
+        p.id: (load_character_settings(settings, p) if p.desktop else settings) for p in packs
+    }
     voice_keywords = voice_keyword_map(packs)
     self_recognition = build_self_recognition(packs)
-    work_dir = Path("runtime")
-    raw_reply_path = work_dir / "last_raw_reply.txt"
-    ui_state_path = work_dir / "desktop_ui_state.json"
-    ui_command_path = work_dir / "desktop_ui_commands.jsonl"
+
+    # ── per-character memory + clients (system prompt = static first, memory after) ──
+    memories: dict[str, MemoryStore] = {}
+    for p in packs:
+        store = MemoryStore(memory_path(runtime_dir, p.id))
+        store.load()
+        memories[p.id] = store
+    chat_profile = providers.active("chat")
+    clients: dict[str, object] = {}
+    for p in packs:
+        sp = char_settings[p.id].system_prompt
+        ctx = memories[p.id].enabled_context()
+        if ctx:
+            sp = sp + "\n\n" + ctx
+        if chat_profile is not None:
+            model = chat_profile.models.get("chat") or settings.openai_model
+            clients[p.id] = create_client(chat_profile, model=model, system_prompt=sp)
+        else:
+            clients[p.id] = ChatClient(
+                settings.openai_api_key,
+                settings.openai_base_url,
+                settings.openai_model,
+                sp,
+                reasoning_effort=settings.llm_reasoning_effort,
+            )
+    chat = clients[primary.id]
+
+    ui_state_path = runtime_dir / "desktop_ui_state.json"
+    ui_command_path = runtime_dir / "desktop_ui_commands.jsonl"
     ui_command_path.parent.mkdir(parents=True, exist_ok=True)
-    # Clear stale commands from previous runs
     ui_command_path.write_text("", encoding="utf-8")
 
-    # ── conversation memory ──
-    memory_store = MemoryStore(work_dir / "memory.json")
-    memory_store.load()
-    memory_context = memory_store.enabled_context()
-
-    system_prompt_with_memory = settings.system_prompt
-    if memory_context:
-        system_prompt_with_memory = settings.system_prompt + "\n\n" + memory_context
-        print(f"[记忆] 已加载 {len(memory_store.enabled_entries())} 条对话记忆")
-
-    chat = ChatClient(
-        api_key=settings.openai_api_key,
-        base_url=settings.openai_base_url,
-        model=settings.openai_model,
-        system_prompt=system_prompt_with_memory,
-        reasoning_effort=settings.llm_reasoning_effort,
-    )
-
-    # ── crash recovery: summarize a leftover session, if any ──
-    session_store = SessionStore(work_dir / "session_history.json")
+    # ── crash recovery: summarize a leftover session into every active character ──
+    session_store = SessionStore(runtime_dir / "session_history.json")
     leftovers = session_store.load()
     if len(leftovers) >= 4:
         summary = generate_summary(chat, _history_text(leftovers))
         if summary:
-            memory_store.add(summary)
+            for store in memories.values():
+                store.add(summary)
             print(f"[记忆] 已补存上次会话摘要: {summary}")
         session_store.clear()
 
-    speaker = create_speaker(settings) if settings.tts_enabled else None
-    mortis_speaker = create_mortis_speaker(settings) if settings.tts_enabled else None
-    voice_state = {"current": "mutsumi"}  # 'mutsumi' or 'mortis'
-    history: list[dict[str, str]] = []
-    ui_process = _start_desktop_ui(settings, ui_state_path, ui_command_path)
-    console_queue = _start_console_reader()  # always available for text input
+    # ── state / awareness / tts ──
+    char_states: dict[str, dict] = {
+        cid: {"status": "idle", "emotion": "", "voice": "mutsumi"} for cid in char_order
+    }
+
+    def push_state() -> None:
+        _write_ui_state(ui_state_path, {cid: dict(st) for cid, st in char_states.items()})
+
     awareness = ScreenAwareness(max_history=settings.screen_awareness_max_history)
     awareness_loop = None
     if settings.screen_awareness_enabled:
         awareness_loop = AwarenessLoop(awareness, chat, settings)
         awareness_loop.start()
         print("[屏幕感知] 已开启（后台智能心跳）")
+
+    tts_manager = TTSManager(settings)
+    voice_state = {"current": "mutsumi"}
+    transcript = Transcript(max_entries=40)
+    turn_ctx: dict = {"image": None, "replies": [], "primary": primary.id}
+
+    def pick_speaker(cid: str):
+        pack = packs_by_id.get(cid)
+        voices = voice_configs(pack) if pack else []
+        if not voices:
+            return None, "mutsumi"
+        if cid == primary.id and voice_state["current"] == "mortis":
+            voice = next((v for v in voices if v.id == "mortis"), None)
+            if voice is None:
+                voice = next((v for v in voices if v.default), voices[0])
+        else:
+            voice = next((v for v in voices if v.default), voices[0])
+        speaker = None
+        if settings.tts_enabled and settings.tts_provider == "gpt_sovits":
+            speaker = tts_manager.speaker_for(voice)
+        return speaker, voice.id
+
+    def reply_fn(cid: str, transcript_text: str, instruction: str, stop_event) -> str:
+        client = clients[cid]
+        awareness_text = awareness.inject_text(time.time()) if settings.screen_awareness_enabled else ""
+        image = None
+        if turn_ctx.get("image") and cid == (turn_ctx.get("primary") or primary.id):
+            image = turn_ctx["image"]
+            turn_ctx["image"] = None
+        user_text = build_user_text(
+            transcript_text,
+            awareness_text,
+            screen_attached=bool(image),
+            self_and_peers=self_recognition if image else "",
+        )
+        user_text = user_text + "\n\n[系统指令] " + instruction
+        if cid == primary.id and voice_state["current"] == "mortis":
+            user_text = inject_mortis_instruction(user_text)
+        char_states[cid]["status"] = "thinking"
+        push_state()
+        parts: list[str] = []
+        try:
+            for chunk in client.reply_stream(user_text, image_data_url=image, history=None):
+                if stop_event.is_set():
+                    break
+                parts.append(chunk)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[对话错误] {cid}: {exc}")
+            char_states[cid]["status"] = "idle"
+            push_state()
+            return ""
+        raw = "".join(parts)
+        is_mortis, raw = strip_mortis_prefix(raw)
+        if is_mortis and cid == primary.id and voice_state["current"] != "mortis":
+            voice_state["current"] = "mortis"
+            print("[系统] 检测到 Mortis 标记 → 已切换到 Mortis 语音。")
+        visible = (extract_visible_reply(raw, dialogue_only=False) or raw).strip()
+        if visible:
+            turn_ctx.setdefault("replies", []).append(visible)
+        return visible
+
+    def speak_fn(cid: str, text: str, stop_event) -> None:
+        speaker, voice_mode = pick_speaker(cid)
+        emotion = ""
+        if settings.emotion_voice_enabled:
+            try:
+                emotion = detect_emotion_for_voice(text, voice_mode).get("emotion", "")
+            except Exception:  # noqa: BLE001
+                emotion = ""
+        char_states[cid]["emotion"] = emotion
+        char_states[cid]["voice"] = voice_mode
+        for other in char_order:
+            if other != cid and char_states[other]["status"] in ("speaking", "thinking"):
+                char_states[other]["status"] = "idle"
+        char_states[cid]["status"] = "speaking"
+        push_state()
+        try:
+            pipeline = VoicePipeline(
+                speaker,
+                voice_mode=voice_mode,
+                emotion_enabled=settings.emotion_voice_enabled,
+            )
+            pipeline.run(iter([text]), stop_event)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[播报错误] {cid}: {exc}")
+        char_states[cid]["status"] = "idle"
+        push_state()
+
+    orchestrator = GroupChatOrchestrator(
+        packs,
+        transcript,
+        reply_fn,
+        speak_fn,
+        chime_probability=settings.group_chime_probability,
+        max_chain=settings.group_max_chime_chain,
+        max_rounds=settings.group_chat_max_rounds,
+    )
+
+    # ── desktop UI + console ──
+    ui_process = _start_desktop_ui(
+        settings, ui_state_path, ui_command_path, chars_json=_desktop_chars_json(packs)
+    )
+    push_state()
+    console_queue = _start_console_reader()
     auto_topic_enabled = settings.auto_topic_enabled
     next_auto_topic_at = (
         time.monotonic() + settings.auto_topic_interval_seconds if auto_topic_enabled else None
     )
 
-    # Command-file cursor state (offset-based forward reading, race-safe)
     _cmd_read_pos = 0
     _cmd_count = 0
 
     def _cleanup_command_file() -> None:
-        """Truncate the command file to only unread content, then reset cursor."""
         nonlocal _cmd_read_pos, _cmd_count
         try:
             remaining = ui_command_path.read_text(encoding="utf-8")[_cmd_read_pos:]
@@ -226,88 +382,190 @@ def main() -> None:
         except Empty:
             return None
 
-    def _parse_console(raw: str) -> tuple[str, str]:
-        """Return (kind, payload): kind in text/quit/none."""
-        low = raw.strip().lower()
-        if low == "q":
-            return "quit", ""
-        if low.startswith("t ") or low.startswith("text "):
-            payload = raw.split(" ", 1)[1].strip()
-            if payload:
-                return "text", payload
-            print("[输入] 请输入要发送的文字。")
-            return "none", ""
-        if raw.strip():
-            print("[输入] 请输入 t 文字 发送，或 q 退出。")
-        return "none", ""
+    def toggle_awareness() -> None:
+        if awareness_loop is None:
+            return
+        if awareness_loop.paused:
+            awareness_loop.resume()
+            print("[屏幕感知] 已恢复。")
+        else:
+            awareness_loop.pause()
+            awareness.clear()
+            print("[屏幕感知] 已暂停。")
 
-    print("语音助手已启动（文字输入模式）。")
-    if settings.role_card_path:
-        print(f"已加载角色卡: {settings.role_card_path}")
-    if settings.preset_json_path:
-        print(f"已加载 JSON 预设: {settings.preset_json_path}")
-    if settings.world_book_path:
-        print(f"已加载世界书: {settings.world_book_path}")
-    print(f"语音播报开关: {'开启' if settings.tts_enabled else '关闭'}")
-    if settings.tts_enabled:
-        print(f"语音播报引擎: {settings.tts_provider}")
-        if settings.tts_provider == "gpt_sovits":
-            print(f"GPT-SoVITS 接口: {settings.gpt_sovits_url}")
-    print("控制台输入 t 文字 发送；桌面 UI 输入栏 / 右键菜单也可；输入 q 退出。")
+    def _reset_auto_topic() -> None:
+        nonlocal next_auto_topic_at
+        if auto_topic_enabled and next_auto_topic_at is not None:
+            next_auto_topic_at = time.monotonic() + settings.auto_topic_interval_seconds
+
+    pending_text = ""
+    pending_work = ""
+    pending_selfchat = False
+    quit_requested = False
+
+    def run_worker(worker_fn) -> bool:
+        """Run a chat turn in a worker thread; poll for interrupt/new text meanwhile."""
+        nonlocal pending_text, pending_work, pending_selfchat, quit_requested
+        stop_event = threading.Event()
+        th = Thread(target=worker_fn, args=(stop_event,), daemon=True)
+        th.start()
+        while th.is_alive():
+            cmd = _next_ui_command()
+            if cmd is not None:
+                ctype = str(cmd.get("type", "")).lower()
+                if ctype == "interrupt":
+                    stop_event.set()
+                    sd.stop()
+                    orchestrator.stop()
+                elif ctype == "text":
+                    txt = str(cmd.get("text", "")).strip()
+                    if txt:
+                        stop_event.set()
+                        sd.stop()
+                        orchestrator.stop()
+                        pending_text = txt
+                elif ctype == "group_chat_start":
+                    stop_event.set()
+                    sd.stop()
+                    orchestrator.stop()
+                    pending_selfchat = True
+                elif ctype == "group_chat_stop":
+                    stop_event.set()
+                    sd.stop()
+                    orchestrator.stop()
+                elif ctype == "toggle_awareness":
+                    toggle_awareness()
+                elif ctype == "work_mode_on":
+                    stop_event.set()
+                    sd.stop()
+                    orchestrator.stop()
+                    pending_work = "（右键开启的工作请求）"
+                elif ctype == "quit":
+                    stop_event.set()
+                    sd.stop()
+                    orchestrator.stop()
+                    quit_requested = True
+            raw = _console_input(timeout=0.1)
+            if raw is not None:
+                kind, payload = parse_input(raw, settings)
+                if kind == "quit":
+                    stop_event.set()
+                    sd.stop()
+                    orchestrator.stop()
+                    quit_requested = True
+                elif kind == "text" and payload:
+                    stop_event.set()
+                    sd.stop()
+                    orchestrator.stop()
+                    pending_text = payload
+                elif kind == "work" and payload:
+                    stop_event.set()
+                    sd.stop()
+                    orchestrator.stop()
+                    pending_work = payload
+        th.join(timeout=3.0)
+        return stop_event.is_set()
+
+    print("语音助手已启动（多角色群聊模式）。")
+    print(f"同屏角色: {'、'.join(p.name for p in packs)}（主角色: {primary.name}）")
+    print(f"语音播报开关: {'开启' if settings.tts_enabled else '关闭'}（{settings.tts_provider}）")
+    print("控制台输入文字发送；/w 任务 进入工作模式；q 退出。")
     if auto_topic_enabled:
-        print(f"自动开启话题已开启：每 {settings.auto_topic_interval_seconds} 秒尝试主动发起一次。")
+        print(f"自动话题/自动互聊已开启：每 {settings.auto_topic_interval_seconds} 秒尝试一次。")
     if ui_process:
         print(f"桌面 Live2D UI 已启动: {settings.l2d_model_path}")
 
-    pending_text = ""
-    quit_requested = False
     try:
         while not quit_requested:
+            if pending_work:
+                print(f"[Agent] 尚未接入工作模式：{pending_work}")
+                pending_work = ""
+            if pending_selfchat:
+                pending_selfchat = False
+                print("[系统] 开始「她们聊聊」。")
+                run_worker(lambda stop: orchestrator.start_self_chat(stop))
+                _reset_auto_topic()
+                continue
+
             user_text = pending_text
             pending_text = ""
             auto_topic_turn = False
+            start_self_chat_now = False
 
-            # ── wait for the next input ────────────────────────
-            while not user_text and not quit_requested:
+            while not user_text and not start_self_chat_now and not quit_requested:
                 if (
                     auto_topic_enabled
                     and next_auto_topic_at is not None
                     and time.monotonic() >= next_auto_topic_at
                 ):
-                    user_text = _auto_topic_user_text(settings)
-                    auto_topic_turn = True
+                    if should_auto_selfchat(time.monotonic(), next_auto_topic_at, len(packs)):
+                        start_self_chat_now = True
+                        print("[系统] 达到定时间隔，角色们自动开始互聊。")
+                    else:
+                        user_text = _auto_topic_user_text(settings)
+                        auto_topic_turn = True
                     break
                 cmd = _next_ui_command()
                 if cmd is not None:
-                    ui_type = str(cmd.get("type", "")).lower()
-                    if ui_type == "text":
+                    ctype = str(cmd.get("type", "")).lower()
+                    if ctype == "text":
                         txt = str(cmd.get("text", "")).strip()
                         if txt:
                             user_text = txt
                             break
-                    elif ui_type == "quit":
+                    elif ctype == "quit":
                         quit_requested = True
+                        break
+                    elif ctype == "group_chat_start":
+                        start_self_chat_now = True
+                        break
+                    elif ctype == "toggle_awareness":
+                        toggle_awareness()
+                    elif ctype == "work_mode_on":
+                        pending_work = "（右键开启的工作请求）"
                         break
                     continue
                 raw = _console_input()
                 if raw is None:
                     continue
-                kind, payload = _parse_console(raw)
+                kind, payload = parse_input(raw, settings)
                 if kind == "quit":
                     quit_requested = True
-                elif kind == "text":
+                elif kind == "work" and payload:
+                    pending_work = payload
+                    break
+                elif kind == "text" and payload:
                     user_text = payload
             if quit_requested:
                 break
+            if start_self_chat_now:
+                run_worker(lambda stop: orchestrator.start_self_chat(stop))
+                _reset_auto_topic()
+                continue
+            if not user_text:
+                continue
+
+            if is_self_chat_trigger(user_text, settings.group_chat_trigger_keywords) and len(packs) >= 2:
+                print("[系统] 触发「她们聊聊」。")
+                run_worker(lambda stop: orchestrator.start_self_chat(stop))
+                _reset_auto_topic()
+                continue
 
             if auto_topic_turn:
                 print("[系统] 达到定时间隔，开始主动发起话题。")
             else:
                 print(f"[你] {user_text}")
-            if ui_process and not auto_topic_turn:
-                _write_desktop_ui_state(ui_state_path, "user", user_text, "thinking")
 
-            # ── ambient screen awareness ───────────────────────
+            # ── voice keywords ──
+            voice_request = detect_voice_request(user_text, voice_keywords)
+            if voice_request == "mortis":
+                voice_state["current"] = "mortis"
+                print("[系统] 检测到 Mortis 触发词 → 已切换到 Mortis 语音。")
+            elif voice_request == "mutsumi":
+                voice_state["current"] = "mutsumi"
+                print("[系统] 检测到睦触发词 → 已切换回睦语音。")
+
+            # ── ambient screen awareness ──
             image_data_url = None
             asks_screen = _asks_screen(user_text)
             now = time.time()
@@ -321,146 +579,47 @@ def main() -> None:
                 if asks_screen:
                     try:
                         image_data_url = capture_screen_data_url()
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         print(f"[屏幕感知] 截图失败：{exc}")
                 cur = awareness.current
                 if cur is not None:
                     print(f"[屏幕感知] {cur.activity}（{cur.app}）")
             if auto_topic_turn and awareness.current is not None:
-                user_text = user_text + "\n[系统提示：结合你刚才看到的用户状态，自然地主动开启话题或关心一句。]"
-            awareness_text = awareness.inject_text(time.time()) if settings.screen_awareness_enabled else ""
+                user_text = user_text + "\n[系统提示：结合你刚才看到的用户状态，自然地主动开启一个话题或关心一句。]"
 
-            # ── voice state (keyword switch) ───────────────────
-            voice_request = detect_voice_request(user_text, voice_keywords)
-            if voice_request == "mortis":
-                voice_state["current"] = "mortis"
-                print("[系统] 检测到 Mortis 触发词 → 已切换到 Mortis 语音。")
-            elif voice_request == "mutsumi":
-                voice_state["current"] = "mutsumi"
-                print("[系统] 检测到睦触发词 → 已切换回睦语音。")
-            llm_input = build_user_text(
-                user_text,
-                awareness_text,
-                screen_attached=bool(image_data_url),
-                self_and_peers=self_recognition if image_data_url else "",
-            )
-            if voice_state["current"] == "mortis":
-                llm_input = inject_mortis_instruction(llm_input)
-
-            use_mortis = voice_state["current"] == "mortis" and mortis_speaker is not None
-            active_speaker = mortis_speaker if use_mortis else speaker
-            voice_mode = "mortis" if use_mortis else "mutsumi"
-
-            # ── run the turn in a worker thread (interruptible) ──
-            stop_event = threading.Event()
-            result_box: dict[str, str] = {}
-            if ui_process:
-                _write_desktop_ui_state(ui_state_path, "assistant", "", "thinking")
-
-            def _on_text_piece(piece: str) -> None:
-                if ui_process and "spoke" not in result_box:
-                    result_box["spoke"] = "1"
-                    _write_desktop_ui_state(ui_state_path, "assistant", piece, "speaking")
-
-            def _on_mortis_switch() -> None:
-                if voice_state["current"] != "mortis":
-                    voice_state["current"] = "mortis"
-                    print("[系统] 检测到 Mortis 标记 → 已切换到 Mortis 语音。")
-
-            def _run_turn() -> None:
-                pipeline = VoicePipeline(
-                    active_speaker,
-                    voice_mode=voice_mode,
-                    emotion_enabled=settings.emotion_voice_enabled,
-                    on_text=_on_text_piece,
-                )
+            turn_ctx["image"] = image_data_url
+            turn_ctx["replies"] = []
+            turn_ctx["primary"] = route_user_message(user_text, packs) or primary.id
+            run_worker(lambda stop: orchestrator.handle_user_message(user_text, stop))
+            turn_ctx["image"] = None
+            replies = [r for r in turn_ctx.pop("replies", []) if r]
+            if replies:
+                combined = "\n".join(replies)
+                print(f"[AI] {combined}")
                 try:
-                    stream = chat.reply_stream(llm_input, image_data_url=image_data_url, history=history)
-                    result_box["text"] = pipeline.run(stream, stop_event, on_mortis_switch=_on_mortis_switch)
-                except Exception as exc:  # noqa: BLE001
-                    result_box["error"] = str(exc)
-
-            print("[对话] 正在生成回复...")
-            turn_thread = Thread(target=_run_turn, daemon=True)
-            turn_thread.start()
-
-            interrupted = False
-            while turn_thread.is_alive():
-                cmd = _next_ui_command()
-                if cmd is not None:
-                    ui_type = str(cmd.get("type", "")).lower()
-                    if ui_type == "interrupt":
-                        stop_event.set()
-                        sd.stop()
-                        interrupted = True
-                    elif ui_type == "text":
-                        txt = str(cmd.get("text", "")).strip()
-                        if txt:
-                            stop_event.set()
-                            sd.stop()
-                            pending_text = txt
-                    elif ui_type == "quit":
-                        stop_event.set()
-                        sd.stop()
-                        quit_requested = True
-                raw = _console_input(timeout=0.1)
-                if raw is not None:
-                    kind, payload = _parse_console(raw)
-                    if kind == "quit":
-                        stop_event.set()
-                        sd.stop()
-                        quit_requested = True
-                    elif kind == "text":
-                        stop_event.set()
-                        sd.stop()
-                        pending_text = payload
-            turn_thread.join(timeout=2.0)
-            if quit_requested:
-                break
-            if result_box.get("error"):
-                print(f"[对话错误] {result_box['error']}")
-                if ui_process:
-                    _write_desktop_ui_state(ui_state_path, "", "", "idle")
-                continue
-
-            visible_reply_text = result_box.get("text") or ""
-            prefix = "[AI/打断]" if interrupted or stop_event.is_set() else ("[AI/Mortis]" if voice_state["current"] == "mortis" else "[AI]")
-            print(f"{prefix} {visible_reply_text}")
-            raw_reply_path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                raw_reply_path.write_text(visible_reply_text, encoding="utf-8")
-            except OSError:
-                pass
-            if visible_reply_text:
-                if settings.memory_turns > 0:
-                    history.append({"role": "user", "content": user_text})
-                    history.append({"role": "assistant", "content": visible_reply_text})
-                    max_messages = settings.memory_turns * 2
-                    if len(history) > max_messages:
-                        del history[: len(history) - max_messages]
-                try:
-                    session_store.append_turn(user_text, visible_reply_text)
+                    session_store.append_turn(user_text, combined)
                 except OSError:
                     pass
-            if ui_process:
-                _write_desktop_ui_state(ui_state_path, "assistant", visible_reply_text, "idle")
-            if auto_topic_enabled and next_auto_topic_at is not None:
-                next_auto_topic_at = time.monotonic() + settings.auto_topic_interval_seconds
+            _reset_auto_topic()
     finally:
         # ── save conversation memory on exit ──
-        if history and len(history) >= 4:
-            try:
-                summary = generate_summary(chat, _history_text(history))
+        try:
+            entries = transcript.recent(40)
+            if len(entries) >= 4:
+                text = "\n".join(
+                    f"[{transcript.names.get(e.speaker, e.speaker)}] {e.text[:300]}" for e in entries
+                )
+                summary = generate_summary(chat, text)
                 if summary:
-                    memory_store.add(summary)
+                    for store in memories.values():
+                        store.add(summary)
                     print(f"[记忆] 已保存对话摘要: {summary}")
                 session_store.clear()
-            except Exception:
-                pass  # don't block exit on memory save failure
+        except Exception:  # noqa: BLE001
+            pass
 
         if awareness_loop is not None:
             awareness_loop.stop()
-
         if ui_process and ui_process.poll() is None:
             ui_process.terminate()
 

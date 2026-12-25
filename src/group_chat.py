@@ -1,0 +1,229 @@
+"""Human-like multi-character group chat: shared transcript, routing, [PASS] chimes, self-chat."""
+
+from __future__ import annotations
+
+import random
+import re
+import time
+from collections import deque
+from dataclasses import dataclass
+
+from src.characters import CharacterPack, voice_configs
+
+
+@dataclass
+class TranscriptEntry:
+    speaker: str
+    text: str
+    ts: float
+
+
+class Transcript:
+    def __init__(self, max_entries: int = 40, names: dict[str, str] | None = None) -> None:
+        self._entries: deque[TranscriptEntry] = deque(maxlen=max(2, int(max_entries)))
+        self.names: dict[str, str] = {"user": "用户"}
+        if names:
+            self.names.update(names)
+
+    def ensure_names(self, mapping: dict[str, str]) -> None:
+        for k, v in mapping.items():
+            self.names.setdefault(k, v)
+
+    def append(self, speaker: str, text: str, ts: float | None = None) -> None:
+        text = (text or "").strip()
+        if not text:
+            return
+        self._entries.append(TranscriptEntry(speaker=speaker, text=text, ts=ts if ts is not None else time.time()))
+
+    def recent(self, limit: int) -> list[TranscriptEntry]:
+        entries = list(self._entries)
+        return entries[-limit:] if limit > 0 else []
+
+    def render(self, limit: int = 20) -> str:
+        lines = []
+        for e in self.recent(limit):
+            name = self.names.get(e.speaker, e.speaker)
+            lines.append(f"[{name}]: {e.text}")
+        return "\n".join(lines)
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+
+def route_user_message(text: str, chars: list[CharacterPack]) -> str:
+    if not chars:
+        return ""
+    lower = (text or "").lower()
+    best_len = 0
+    best_id: str | None = None
+    for c in chars:
+        kws = list(c.aliases)
+        for v in voice_configs(c):
+            kws.extend(v.trigger_keywords)
+        for kw in kws:
+            k = (kw or "").lower()
+            if k and k in lower and len(k) > best_len:
+                best_len = len(k)
+                best_id = c.id
+    return best_id or chars[0].id
+
+
+def is_pass_reply(text: str) -> bool:
+    t = re.sub(r"[\[\]\(\)（）「」【】\"'“”]", "", text or "").strip()
+    t = t.strip("。.!！?？~～… ").upper()
+    return t == "PASS"
+
+
+def has_other_speaker_line(text: str, self_name: str, others: list[str]) -> str:
+    prefixes = []
+    for o in others:
+        if o:
+            prefixes.append(f"[{o}]:")
+            prefixes.append(f"[{o}]：")
+    kept = []
+    for line in (text or "").splitlines():
+        stripped = line.lstrip()
+        if any(stripped.startswith(p) for p in prefixes):
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
+def is_self_chat_trigger(text: str, keywords: list[str]) -> bool:
+    lower = (text or "").lower()
+    return any(k and k.lower() in lower for k in keywords or [])
+
+
+class GroupChatOrchestrator:
+    def __init__(
+        self,
+        chars: list[CharacterPack],
+        transcript: Transcript,
+        reply_fn,
+        speak_fn,
+        *,
+        chime_probability: float = 0.35,
+        max_chain: int = 2,
+        max_rounds: int = 6,
+        rng=random.random,
+    ) -> None:
+        self._chars = list(chars)
+        self._by_id = {c.id: c for c in self._chars}
+        self._transcript = transcript
+        self._transcript.ensure_names({c.id: c.name for c in self._chars})
+        self._reply_fn = reply_fn
+        self._speak_fn = speak_fn
+        self._chime_probability = float(chime_probability)
+        self._max_chain = max(0, int(max_chain))
+        self._max_rounds = max(1, int(max_rounds))
+        self._rng = rng
+        self._stopped = False
+
+    def stop(self) -> None:
+        self._stopped = True
+
+    def _display(self, cid: str) -> str:
+        c = self._by_id.get(cid)
+        return c.name if c else self._transcript.names.get(cid, cid)
+
+    def _other_names(self, cid: str) -> list[str]:
+        return [c.name for c in self._chars if c.id != cid]
+
+    def _get_reply(self, cid: str, instruction: str, stop_event) -> str:
+        if stop_event.is_set() or self._stopped:
+            return ""
+        try:
+            raw = self._reply_fn(cid, self._transcript.render(20), instruction, stop_event)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[群聊] {cid} 回复失败：{exc}")
+            return ""
+        text = has_other_speaker_line((raw or "").strip(), self._display(cid), self._other_names(cid))
+        return text.strip()
+
+    def _deliver(self, cid: str, text: str, stop_event) -> None:
+        self._transcript.append(cid, text, time.time())
+        if not stop_event.is_set() and not self._stopped:
+            try:
+                self._speak_fn(cid, text, stop_event)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[群聊] {cid} 播报失败：{exc}")
+
+    def _chime_instruction(self, last_cid: str) -> str:
+        return (
+            f"上一条是{self._display(last_cid)}说的。"
+            "可以像真人一样自然接一句，不想说就只回复 [PASS]。"
+            "只输出你自己的台词，不要替别人说话。"
+        )
+
+    def _chime_loop(self, primary_id: str, stop_event) -> None:
+        others = [c for c in self._chars if c.id != primary_id]
+        if not others or self._max_chain <= 0:
+            return
+        chain = 0
+        remaining = list(others)
+        last = primary_id
+        while remaining and chain < self._max_chain and not stop_event.is_set() and not self._stopped:
+            c = remaining.pop(0)
+            if self._rng() >= self._chime_probability:
+                continue
+            text = self._get_reply(c.id, self._chime_instruction(last), stop_event)
+            if not text or is_pass_reply(text):
+                continue
+            self._deliver(c.id, text, stop_event)
+            chain += 1
+            last = c.id
+            remaining = [o for o in others if o.id != c.id]
+
+    def handle_user_message(self, text: str, stop_event) -> None:
+        self._stopped = False
+        if not self._chars:
+            return
+        self._transcript.append("user", text, time.time())
+        primary = route_user_message(text, self._chars) or self._chars[0].id
+        instruction = (
+            "你是主回应角色。请结合上面的对话流，用你自己的角色语气直接回应用户。"
+            "只输出你自己的台词，不要替别人说话。"
+        )
+        reply = self._get_reply(primary, instruction, stop_event)
+        if reply and not is_pass_reply(reply):
+            self._deliver(primary, reply, stop_event)
+        self._chime_loop(primary, stop_event)
+
+    def start_self_chat(self, stop_event) -> None:
+        self._stopped = False
+        if not self._chars or stop_event.is_set():
+            return
+        opener = self._chars[0]
+        instruction = (
+            "你是这次闲聊的开场者。结合你们所处的情境，自然地开启一个话题，简短口语。"
+            "只输出你自己的台词，不要替别人说话。"
+        )
+        text = self._get_reply(opener.id, instruction, stop_event)
+        if not text or is_pass_reply(text):
+            return
+        self._deliver(opener.id, text, stop_event)
+        spoken = 1
+        others = [c for c in self._chars if c.id != opener.id]
+        if not others:
+            return
+        last = opener.id
+        passes_in_row = 0
+        idx = 0
+        while not stop_event.is_set() and not self._stopped and spoken < self._max_rounds:
+            c = others[idx % len(others)]
+            idx += 1
+            if self._rng() >= self._chime_probability:
+                passes_in_row += 1
+                if passes_in_row >= len(others):
+                    break
+                continue
+            reply = self._get_reply(c.id, self._chime_instruction(last), stop_event)
+            if not reply or is_pass_reply(reply):
+                passes_in_row += 1
+                if passes_in_row >= len(others):
+                    break
+                continue
+            passes_in_row = 0
+            self._deliver(c.id, reply, stop_event)
+            spoken += 1
+            last = c.id

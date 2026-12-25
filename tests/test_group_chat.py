@@ -1,0 +1,179 @@
+import threading
+import unittest
+
+from src.characters import CharacterPack
+from src.group_chat import (
+    GroupChatOrchestrator,
+    Transcript,
+    has_other_speaker_line,
+    is_pass_reply,
+    is_self_chat_trigger,
+    route_user_message,
+)
+
+
+def _chars():
+    mutsumi = CharacterPack(
+        id="mutsumi",
+        name="睦",
+        aliases=["睦", "小睦"],
+        desktop={"voices": [{"id": "mutsumi", "trigger_keywords": ["黄瓜"]}]},
+    )
+    sakiko = CharacterPack(id="sakiko", name="祥子", aliases=["祥子", "小祥"])
+    return [mutsumi, sakiko]
+
+
+class HelperTests(unittest.TestCase):
+    def test_route_user_message(self):
+        chars = _chars()
+        self.assertEqual(route_user_message("祥子你好", chars), "sakiko")
+        self.assertEqual(route_user_message("小睦在吗", chars), "mutsumi")
+        self.assertEqual(route_user_message("关于黄瓜的事", chars), "mutsumi")
+        self.assertEqual(route_user_message("你好", chars), "mutsumi")
+
+    def test_is_pass_reply(self):
+        self.assertTrue(is_pass_reply("[PASS]"))
+        self.assertTrue(is_pass_reply(" pass "))
+        self.assertTrue(is_pass_reply("PASS"))
+        self.assertFalse(is_pass_reply("[PASS] 但我也想说"))
+        self.assertFalse(is_pass_reply("我也来说一句"))
+
+    def test_has_other_speaker_line(self):
+        text = "[祥子]: 你好\n我说的话"
+        self.assertEqual(has_other_speaker_line(text, "睦", ["祥子"]), "我说的话")
+        self.assertEqual(has_other_speaker_line("正常的话", "睦", ["祥子"]), "正常的话")
+
+    def test_is_self_chat_trigger(self):
+        kws = ["你们聊聊", "你们说说话"]
+        self.assertTrue(is_self_chat_trigger("你们聊聊吧", kws))
+        self.assertFalse(is_self_chat_trigger("今天天气不错", kws))
+
+    def test_transcript(self):
+        t = Transcript(names={"mutsumi": "睦"})
+        t.append("user", "你好", 1.0)
+        t.append("mutsumi", "嗯。", 2.0)
+        rendered = t.render()
+        self.assertIn("[用户]: 你好", rendered)
+        self.assertIn("[睦]: 嗯。", rendered)
+        self.assertEqual(len(t.recent(1)), 1)
+        self.assertEqual(t.recent(1)[0].speaker, "mutsumi")
+
+
+class OrchestratorTests(unittest.TestCase):
+    def test_user_message_routes_and_chimes(self):
+        chars = _chars()
+        calls = []
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            calls.append((cid, instruction))
+            if cid == "sakiko" and "接一句" in instruction:
+                return "我也来说一句"
+            return f"{cid} 的回复"
+
+        def speak_fn(cid, text, stop_event):
+            spoken.append((cid, text))
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(names={"mutsumi": "睦", "sakiko": "祥子"}),
+            reply_fn, speak_fn,
+            chime_probability=1.0, max_chain=1, max_rounds=4, rng=lambda: 0.0,
+        )
+        orch.handle_user_message("祥子你好", threading.Event())
+        self.assertEqual(calls[0][0], "sakiko")
+        self.assertEqual(spoken[0], ("sakiko", "sakiko 的回复"))
+        # chime happened once (max_chain=1), by mutsumi
+        self.assertEqual(spoken[1], ("mutsumi", "我也来说一句"))
+        self.assertEqual(len(spoken), 2)
+
+    def test_chime_skipped_when_rng_high_or_pass(self):
+        chars = _chars()
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            if "接一句" in instruction:
+                return "[PASS]"
+            return "主回复"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=1.0, max_chain=2, max_rounds=4, rng=lambda: 0.0,
+        )
+        orch.handle_user_message("你好", threading.Event())
+        self.assertEqual(spoken, [("mutsumi", "主回复")])
+
+        spoken2 = []
+        orch2 = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: spoken2.append((c, t)),
+            chime_probability=0.35, max_chain=2, max_rounds=4, rng=lambda: 0.99,
+        )
+        orch2.handle_user_message("你好", threading.Event())
+        self.assertEqual(spoken2, [("mutsumi", "主回复")])
+
+    def test_chime_chain_respects_max_chain(self):
+        chars = _chars() + [CharacterPack(id="c", name="C", aliases=["c"])]
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            if "接一句" in instruction:
+                return f"{cid} 接话"
+            return "主回复"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=1.0, max_chain=2, max_rounds=10, rng=lambda: 0.0,
+        )
+        orch.handle_user_message("你好", threading.Event())
+        chimes = [c for c, _ in spoken if c != "mutsumi"]
+        self.assertEqual(len(chimes), 2)
+
+    def test_self_chat_all_pass_ends_quickly(self):
+        chars = _chars()
+        spoken = []
+        orch = GroupChatOrchestrator(
+            chars, Transcript(),
+            lambda cid, t, ins, e: "[PASS]",
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=1.0, max_chain=2, max_rounds=6, rng=lambda: 0.0,
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertLessEqual(len(spoken), 1)
+
+    def test_self_chat_respects_max_rounds(self):
+        chars = _chars()
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            return f"{cid} 说点什么"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=1.0, max_chain=2, max_rounds=4, rng=lambda: 0.0,
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertEqual(len(spoken), 4)
+
+    def test_own_lines_cleaned_of_other_speakers(self):
+        chars = _chars()
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            if cid == "sakiko" and "接一句" not in instruction:
+                return "[睦]: 冒充\n祥子自己的台词"
+            return "主回复"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(names={"mutsumi": "睦", "sakiko": "祥子"}),
+            reply_fn, lambda c, t, e: spoken.append((c, t)),
+            chime_probability=0.0, max_chain=0, max_rounds=1, rng=lambda: 0.99,
+        )
+        orch.handle_user_message("祥子", threading.Event())
+        self.assertEqual(spoken[0], ("sakiko", "祥子自己的台词"))
+
+
+if __name__ == "__main__":
+    unittest.main()

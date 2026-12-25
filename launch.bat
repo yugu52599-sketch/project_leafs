@@ -1,5 +1,5 @@
 @echo off
-chcp 65001 >/dev/null
+chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 title Project Leaf
@@ -15,7 +15,7 @@ if errorlevel 1 goto :fail_python
 if errorlevel 1 goto :fail_pip
 
 :after_venv
-if not exist ".env" if exist ".env.example" copy /y ".env.example" ".env" >/dev/null
+if not exist ".env" if exist ".env.example" copy /y ".env.example" ".env" >nul
 
 ".venv\Scripts\python.exe" -m src.launcher
 if errorlevel 1 goto :fail_launch

@@ -20,7 +20,35 @@
     "preset_json_path": "presets/preset_clean.json",
     "live2d": {
       "model_path": "338_casual-2023/model.json",
-      "idle_motion": "idle01"
+      "idle_motion": "idle01",
+      "expressions": {
+        "mutsumi": {
+          "normal": "idle01",
+          "excited": "smile01",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        },
+        "mortis": {
+          "normal": "mts_default",
+          "excited": "mts_smile01",
+          "cold": "mts_angry01",
+          "doubt": "mts_surprised01"
+        }
+      },
+      "motions": {
+        "mutsumi": {
+          "normal": "idle01",
+          "excited": "smile01",
+          "cold": "angry01",
+          "doubt": "thinking01"
+        },
+        "mortis": {
+          "normal": "mts_idle01",
+          "excited": "mts_smile01",
+          "cold": "mts_angry01",
+          "doubt": "mts_surprised01"
+        }
+      }
     },
     "voices": [
       {

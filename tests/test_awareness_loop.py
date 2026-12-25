@@ -24,13 +24,16 @@ def _settings(**overrides):
 
 
 class FakeVision:
-    def __init__(self, text='{"activity":"写代码","app":"VS Code","details":"改 Python"}', fail=False):
+    def __init__(self, text='{"activity":"写代码","app":"VS Code","details":"改 Python"}', fail=False, delay=0.0):
         self.text = text
         self.fail = fail
+        self.delay = delay
         self.calls = []
 
     def reply(self, user_text, image_data_url=None, history=None, system_prompt=None):
         self.calls.append((user_text, image_data_url))
+        if self.delay:
+            time.sleep(self.delay)
         if self.fail:
             raise RuntimeError("vision down")
         return self.text
@@ -104,6 +107,14 @@ class LoopTests(unittest.TestCase):
         loop.resume()
         self.assertFalse(loop.paused)
         self.assertTrue(loop.refresh_now())
+
+    def test_refresh_now_timeout_keeps_old_state(self):
+        vision = FakeVision(delay=1.5)
+        aw, loop = self._loop(vision, {"v": 0})
+        t0 = time.monotonic()
+        self.assertFalse(loop.refresh_now(timeout=0.15))
+        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertIsNone(aw.current)
 
     def test_start_stop(self):
         vision = FakeVision()

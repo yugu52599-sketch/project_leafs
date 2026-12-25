@@ -223,12 +223,27 @@ class AwarenessLoop:
                 print(f"[屏幕感知] 循环异常：{exc}")
             self._stop_event.wait(timeout=self._backoff.interval())
 
-    def _analyze(self, url: str, now: float) -> bool:
-        try:
-            text = self._vision.reply(SCREEN_AWARENESS_PROMPT, image_data_url=url)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[屏幕感知] 视觉调用失败：{exc}")
+    def _analyze(self, url: str, now: float, timeout: float = 30.0) -> bool:
+        box: dict = {}
+
+        def _call() -> None:
+            try:
+                box["text"] = self._vision.reply(
+                    SCREEN_AWARENESS_PROMPT, image_data_url=url, system_prompt=""
+                )
+            except Exception as exc:  # noqa: BLE001
+                box["error"] = exc
+
+        th = threading.Thread(target=_call, daemon=True)
+        th.start()
+        th.join(max(0.05, timeout))
+        if th.is_alive():
+            print("[屏幕感知] 视觉调用超时，保留旧状态")
             return False
+        if "error" in box:
+            print(f"[屏幕感知] 视觉调用失败：{box['error']}")
+            return False
+        text = box.get("text")
         if not text:
             return False
         state = parse_awareness_response(text, now)
@@ -251,7 +266,7 @@ class AwarenessLoop:
         except Exception as exc:  # noqa: BLE001
             print(f"[屏幕感知] 截屏失败：{exc}")
             return False
-        return self._analyze(url, time.time())
+        return self._analyze(url, time.time(), timeout=timeout)
 
     def poll_once(self, now: float) -> bool:
         """One heartbeat: capture a small frame and analyze only if it changed or is due."""

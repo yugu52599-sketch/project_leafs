@@ -31,14 +31,21 @@ def _profile_model(profile: ProviderProfile, model: str) -> str:
 
 
 def create_client(
-    profile: ProviderProfile, *, model: str = "", system_prompt: str = ""
+    profile: ProviderProfile,
+    *,
+    model: str = "",
+    system_prompt: str = "",
+    reasoning_effort: str | None = None,
 ) -> ChatClient | AnthropicClient:
     resolved_model = _profile_model(profile, model)
     if profile.protocol == "anthropic_messages":
         return AnthropicClient(profile.api_key, profile.base_url, resolved_model, system_prompt)
-    effort = "none"
-    if isinstance(profile.extra, dict) and "reasoning_effort" in profile.extra:
+    if reasoning_effort is not None:
+        effort = reasoning_effort
+    elif isinstance(profile.extra, dict) and "reasoning_effort" in profile.extra:
         effort = str(profile.extra.get("reasoning_effort") or "")
+    else:
+        effort = "none"
     return ChatClient(
         profile.api_key, profile.base_url, resolved_model, system_prompt, reasoning_effort=effort
     )

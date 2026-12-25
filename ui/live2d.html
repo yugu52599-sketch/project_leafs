@@ -14,7 +14,7 @@
       padding-bottom: 2px; border-bottom: 1px solid transparent;
       pointer-events: none; white-space: nowrap;
     }
-    .slot-name.speaking { border-bottom-color: #5F7355; opacity: 1; }
+    .slot-name.speaking { border-bottom-color: var(--accent, #5F7355); opacity: 1; }
     .slot-status {
       position: absolute; top: 12px; right: 14px;
       font: 13px "Songti SC", "Noto Serif SC", "SimSun", serif;
@@ -169,7 +169,7 @@
           var slotW = app.renderer.width / n;
           var nameEl = document.createElement("div");
           nameEl.className = "slot-name";
-          if (cfg.accentColor) nameEl.style.borderBottomColor = "transparent";
+          if (cfg.accentColor) nameEl.style.setProperty("--accent", cfg.accentColor);
           nameEl.textContent = cfg.name || "";
           nameEl.style.left = (slotW * i + 10) + "px";
           document.getElementById("stage").appendChild(nameEl);

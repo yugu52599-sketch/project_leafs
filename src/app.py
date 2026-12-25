@@ -44,6 +44,7 @@ from src.providers import ProviderStore
 from src.screen_awareness import AwarenessLoop, ScreenAwareness
 from src.screen_capture import capture_screen_data_url
 from src.session_store import SessionStore
+from src.tts_engine import create_speaker
 from src.tts_manager import TTSManager
 from src.voice_pipeline import VoicePipeline
 
@@ -91,10 +92,11 @@ def _start_desktop_ui(settings, state_path: Path, command_path: Path, chars_json
         return None
 
 
-def _write_ui_state(state_path: Path, char_states: dict) -> None:
+def _write_ui_state(state_path: Path, char_states: dict, chatting: bool = False) -> None:
     payload = {
         "timestamp": int(time.time() * 1000),
         "characters": char_states,
+        "chatting": bool(chatting),
     }
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -209,7 +211,10 @@ def main() -> None:
             sp = sp + "\n\n" + ctx
         if chat_profile is not None:
             model = chat_profile.models.get("chat") or settings.openai_model
-            clients[p.id] = create_client(chat_profile, model=model, system_prompt=sp)
+            clients[p.id] = create_client(
+                chat_profile, model=model, system_prompt=sp,
+                reasoning_effort=settings.llm_reasoning_effort,
+            )
         else:
             clients[p.id] = ChatClient(
                 settings.openai_api_key,
@@ -241,13 +246,32 @@ def main() -> None:
         cid: {"status": "idle", "emotion": "", "voice": "mutsumi"} for cid in char_order
     }
 
+    chat_ctx = {"chatting": False}
+
     def push_state() -> None:
-        _write_ui_state(ui_state_path, {cid: dict(st) for cid, st in char_states.items()})
+        _write_ui_state(
+            ui_state_path,
+            {cid: dict(st) for cid, st in char_states.items()},
+            chatting=chat_ctx["chatting"],
+        )
 
     awareness = ScreenAwareness(max_history=settings.screen_awareness_max_history)
     awareness_loop = None
     if settings.screen_awareness_enabled:
-        awareness_loop = AwarenessLoop(awareness, chat, settings)
+        vision_profile = providers.active("vision") or chat_profile
+        if vision_profile is not None:
+            v_model = (
+                vision_profile.models.get("vision")
+                or vision_profile.models.get("chat")
+                or settings.openai_model
+            )
+            vision_client = create_client(
+                vision_profile, model=v_model, system_prompt="",
+                reasoning_effort=settings.llm_reasoning_effort,
+            )
+        else:
+            vision_client = chat
+        awareness_loop = AwarenessLoop(awareness, vision_client, settings)
         awareness_loop.start()
         print("[屏幕感知] 已开启（后台智能心跳）")
 
@@ -283,6 +307,11 @@ def main() -> None:
             tts_manager.note_activity()
             tts_manager.ensure_running(timeout=30.0)
             speaker = tts_manager.speaker_for(voice)
+        elif settings.tts_enabled and settings.tts_provider == "pyttsx3":
+            try:
+                speaker = create_speaker(settings)
+            except Exception:  # noqa: BLE001
+                speaker = None
         return speaker, voice.id
 
     def reply_fn(cid: str, transcript_text: str, instruction: str, stop_event) -> str:
@@ -322,16 +351,18 @@ def main() -> None:
         visible = (extract_visible_reply(raw, dialogue_only=False) or raw).strip()
         if visible:
             turn_ctx.setdefault("replies", []).append(visible)
+        else:
+            char_states[cid]["status"] = "idle"
+            push_state()
         return visible
 
     def speak_fn(cid: str, text: str, stop_event) -> None:
         speaker, voice_mode = pick_speaker(cid)
         emotion = ""
-        if settings.emotion_voice_enabled:
-            try:
-                emotion = detect_emotion_for_voice(text, voice_mode).get("emotion", "")
-            except Exception:  # noqa: BLE001
-                emotion = ""
+        try:
+            emotion = detect_emotion_for_voice(text, voice_mode).get("emotion", "")
+        except Exception:  # noqa: BLE001
+            emotion = ""
         char_states[cid]["emotion"] = emotion
         char_states[cid]["voice"] = voice_mode
         for other in char_order:
@@ -344,12 +375,15 @@ def main() -> None:
         except Exception:  # noqa: BLE001
             pass
         try:
-            pipeline = VoicePipeline(
-                speaker,
-                voice_mode=voice_mode,
-                emotion_enabled=settings.emotion_voice_enabled,
-            )
-            pipeline.run(iter([text]), stop_event)
+            if speaker is not None and not hasattr(speaker, "synthesize"):
+                speaker.speak(text)
+            else:
+                pipeline = VoicePipeline(
+                    speaker,
+                    voice_mode=voice_mode,
+                    emotion_enabled=settings.emotion_voice_enabled,
+                )
+                pipeline.run(iter([text]), stop_event)
         except Exception as exc:  # noqa: BLE001
             print(f"[播报错误] {cid}: {exc}")
         char_states[cid]["status"] = "idle"
@@ -449,7 +483,10 @@ def main() -> None:
             model = ""
             if profile is not None:
                 model = profile.models.get("agent") or profile.models.get("chat") or settings.openai_model
-                client = create_client(profile, model=model, system_prompt="")
+                client = create_client(
+                    profile, model=model, system_prompt="",
+                    reasoning_effort=settings.llm_reasoning_effort,
+                )
             else:
                 client = ChatClient(
                     settings.openai_api_key,
@@ -540,6 +577,15 @@ def main() -> None:
                 print(f"[Agent] 任务结束（{res.stop_reason}），没有汇报。")
 
         return worker
+
+    def run_self_chat_worker() -> None:
+        chat_ctx["chatting"] = True
+        push_state()
+        try:
+            run_worker(lambda stop: orchestrator.start_self_chat(stop))
+        finally:
+            chat_ctx["chatting"] = False
+            push_state()
 
     def _is_work_intent(text: str) -> bool:
         if not settings.agent_enabled:
@@ -633,7 +679,7 @@ def main() -> None:
             if pending_selfchat:
                 pending_selfchat = False
                 print("[系统] 开始「她们聊聊」。")
-                run_worker(lambda stop: orchestrator.start_self_chat(stop))
+                run_self_chat_worker()
                 _reset_auto_topic()
                 continue
 
@@ -689,7 +735,7 @@ def main() -> None:
             if quit_requested:
                 break
             if start_self_chat_now:
-                run_worker(lambda stop: orchestrator.start_self_chat(stop))
+                run_self_chat_worker()
                 _reset_auto_topic()
                 continue
             if not user_text:
@@ -697,7 +743,7 @@ def main() -> None:
 
             if is_self_chat_trigger(user_text, settings.group_chat_trigger_keywords) and len(packs) >= 2:
                 print("[系统] 触发「她们聊聊」。")
-                run_worker(lambda stop: orchestrator.start_self_chat(stop))
+                run_self_chat_worker()
                 _reset_auto_topic()
                 continue
 

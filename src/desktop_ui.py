@@ -451,8 +451,11 @@ class DesktopController(QObject):
         height: int,
         x: int,
         y: int,
+        max_detached: int = 1,
     ) -> None:
         super().__init__()
+        self._max_detached = max(0, int(max_detached))
+        self._chatting = False
         self._state_path = state_path
         self._command_path = command_path
         self._project_root = project_root
@@ -540,7 +543,7 @@ class DesktopController(QObject):
             "characters": chars,
             "target": target,
             "detached": set(self._detached),
-            "chatting": False,
+            "chatting": self._chatting,
         }
 
     def _handle_action(self, action: str, target: str) -> None:
@@ -583,6 +586,7 @@ class DesktopController(QObject):
         if timestamp <= self._last_timestamp:
             return
         self._last_timestamp = timestamp
+        self._chatting = bool(payload.get("chatting", False))
         chars = payload.get("characters")
         if not isinstance(chars, dict):
             chars = {
@@ -616,6 +620,11 @@ class DesktopController(QObject):
 
     def _apply_window_commands(self) -> None:
         try:
+            if self._command_path.stat().st_size < self._cmd_read_pos:
+                self._cmd_read_pos = 0
+        except OSError:
+            return
+        try:
             with self._command_path.open("r", encoding="utf-8") as fp:
                 fp.seek(self._cmd_read_pos)
                 lines = fp.readlines()
@@ -630,7 +639,11 @@ class DesktopController(QObject):
             ctype = str(cmd.get("type", ""))
             if ctype.startswith("detach:"):
                 cid = ctype.split(":", 1)[1]
-                if cid in self._char_defs and cid not in self._detached:
+                if (
+                    cid in self._char_defs
+                    and cid not in self._detached
+                    and len(self._detached) < self._max_detached
+                ):
                     self._detached.add(cid)
                     changed = True
             elif ctype.startswith("attach:"):
@@ -699,6 +712,7 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=500)
     parser.add_argument("--x", type=int, default=-1)
     parser.add_argument("--y", type=int, default=-1)
+    parser.add_argument("--max-detached", type=int, default=1)
     args = parser.parse_args()
 
     project_root = Path(__file__).resolve().parent.parent
@@ -738,6 +752,7 @@ def main() -> None:
         height=args.height,
         x=args.x,
         y=args.y,
+        max_detached=args.max_detached,
     )
     if not controller._windows:
         print("[UI] 没有可显示的角色（characters 为空）。")

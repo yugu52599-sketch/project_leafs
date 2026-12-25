@@ -88,42 +88,32 @@ if (-not (Test-Path $envFile)) {
 
 $requiredDefaults = @{
     OPENAI_BASE_URL     = "https://api.deepseek.com"
-    OPENAI_MODEL        = "deepseek-chat"
+    OPENAI_MODEL        = "deepseek-flash"
     ROLE_CARD_PATH      = ""
-    PRESET_JSON_PATH    = ""
-    WORLD_BOOK_PATH     = ""
-    STT_PROVIDER        = "faster_whisper"
-    OPENAI_STT_API_KEY  = ""
-    OPENAI_STT_BASE_URL = "https://api.openai.com"
-    OPENAI_STT_MODEL    = "gpt-4o-mini-transcribe"
+    PRESET_JSON_PATH    = "presets/preset_clean.json"
+    WORLD_BOOK_PATH     = "world_book_ave_mujica_2025.json"
     TTS_ENABLED         = "true"
-    TTS_PROVIDER        = "pyttsx3"
+    TTS_PROVIDER        = "gpt_sovits"
     GPT_SOVITS_URL      = "http://127.0.0.1:9880"
     GPT_SOVITS_TEXT_LANG = "zh"
     GPT_SOVITS_PROMPT_LANG = ""
     GPT_SOVITS_PROMPT_TEXT = ""
-    GPT_SOVITS_REF_WAV = ""
-    GPT_SOVITS_SPEED   = "1.0"
-    GPT_SOVITS_TIMEOUT = "180"
-    GPT_SOVITS_API_DIR = ""
+    GPT_SOVITS_REF_WAV  = ""
+    GPT_SOVITS_SPEED    = "1.0"
+    GPT_SOVITS_TIMEOUT  = "180"
+    GPT_SOVITS_API_DIR  = ""
     GPT_SOVITS_RUNTIME_PYTHON = ""
     GPT_SOVITS_MODEL_PTH = ""
     GPT_SOVITS_MODEL_CKPT = ""
     EMOTION_VOICE_ENABLED = "true"
-    ENABLE_DESKTOP_UI = "true"
-    L2D_MODEL_PATH = "338_casual-2023\model.json"
-    L2D_WINDOW_WIDTH = "420"
-    L2D_WINDOW_HEIGHT = "680"
-    L2D_WINDOW_X = "-1"
-    L2D_WINDOW_Y = "-1"
-    AUTO_VOICE_TRIGGER  = "false"
-    VOICE_TRIGGER_THRESHOLD = "0.008"
-    VOICE_SILENCE_THRESHOLD = "0.004"
-    VOICE_SILENCE_SECONDS = "1.0"
-    VOICE_LISTEN_TIMEOUT_SECONDS = "30"
-    AUDIO_INPUT_DEVICE_INDEX = "-1"
-    VOICE_LEVEL_DEBUG = "true"
-    MEMORY_TURNS = "20"
+    ENABLE_DESKTOP_UI   = "true"
+    L2D_MODEL_PATH      = "338_casual-2023\model.json"
+    L2D_WINDOW_WIDTH    = "360"
+    L2D_WINDOW_HEIGHT   = "500"
+    L2D_WINDOW_X        = "-1"
+    L2D_WINDOW_Y        = "-1"
+    MEMORY_TURNS        = "40"
+    ACTIVE_CHARACTERS   = "mutsumi,sakiko"
 }
 
 $missingKeys = @()
@@ -136,54 +126,16 @@ foreach ($pair in $requiredDefaults.GetEnumerator()) {
     }
 }
 
-$requiredDefaults["FASTER_WHISPER_MODEL_SIZE"] = "medium"
-$requiredDefaults["FASTER_WHISPER_MODEL_PATH"] = ""
-$requiredDefaults["FASTER_WHISPER_DEVICE"] = "cpu"
-$requiredDefaults["FASTER_WHISPER_COMPUTE_TYPE"] = "int8"
-
 $legacyBaseUrl = Get-EnvValue -FilePath $envFile -Key "OPENAI_BASE_URL"
 $legacyModel = Get-EnvValue -FilePath $envFile -Key "OPENAI_MODEL"
 if ($legacyBaseUrl -eq "https://api.openai.com" -and $legacyModel -eq "gpt-4.1-mini") {
     Set-Or-AppendEnvValue -FilePath $envFile -Key "OPENAI_BASE_URL" -Value "https://api.deepseek.com"
-    Set-Or-AppendEnvValue -FilePath $envFile -Key "OPENAI_MODEL" -Value "deepseek-chat"
+    Set-Or-AppendEnvValue -FilePath $envFile -Key "OPENAI_MODEL" -Value "deepseek-flash"
 }
 
 $apiKey = Get-EnvValue -FilePath $envFile -Key "OPENAI_API_KEY"
 if ([string]::IsNullOrWhiteSpace($apiKey)) {
     Write-Host "OPENAI_API_KEY is empty in .env. Please fill it first." -ForegroundColor Yellow
-    notepad $envFile
-    Read-Host "Save the file, then press Enter to exit"
-    exit 0
-}
-
-$chatBaseUrl = Get-EnvValue -FilePath $envFile -Key "OPENAI_BASE_URL"
-$sttProvider = (Get-EnvValue -FilePath $envFile -Key "STT_PROVIDER").ToLower()
-if ([string]::IsNullOrWhiteSpace($sttProvider)) {
-    $sttProvider = "faster_whisper"
-}
-
-if ($sttProvider -eq "openai") {
-    $sttBaseUrl = Get-EnvValue -FilePath $envFile -Key "OPENAI_STT_BASE_URL"
-    if ([string]::IsNullOrWhiteSpace($sttBaseUrl)) {
-        $sttBaseUrl = $chatBaseUrl
-    }
-    $sttApiKey = Get-EnvValue -FilePath $envFile -Key "OPENAI_STT_API_KEY"
-    if ($sttBaseUrl -ne $chatBaseUrl -and [string]::IsNullOrWhiteSpace($sttApiKey)) {
-        Write-Host "OPENAI_STT_API_KEY is required because STT provider differs from chat provider." -ForegroundColor Yellow
-        notepad $envFile
-        Read-Host "Save the file, then press Enter to exit"
-        exit 0
-    }
-} elseif ($sttProvider -eq "faster_whisper") {
-    $fwModelPath = Get-EnvValue -FilePath $envFile -Key "FASTER_WHISPER_MODEL_PATH"
-    if ([string]::IsNullOrWhiteSpace($fwModelPath)) {
-        $localModelDir = Join-Path $PSScriptRoot "model"
-        if ((Test-Path (Join-Path $localModelDir "model.bin")) -and (Test-Path (Join-Path $localModelDir "config.json"))) {
-            Set-Or-AppendEnvValue -FilePath $envFile -Key "FASTER_WHISPER_MODEL_PATH" -Value "model"
-        }
-    }
-} else {
-    Write-Host "STT_PROVIDER must be 'openai' or 'faster_whisper'." -ForegroundColor Yellow
     notepad $envFile
     Read-Host "Save the file, then press Enter to exit"
     exit 0

@@ -165,6 +165,7 @@ class _ProfileDialog(QDialog):
         self.resize(460, 420)
         layout = QFormLayout(self)
         self._id = profile.id if profile else new_profile_id()
+        self._orig = profile
         models = profile.models if profile else {}
 
         self.name = QLineEdit(profile.name if profile else "")
@@ -196,6 +197,7 @@ class _ProfileDialog(QDialog):
         layout.addRow(box)
 
     def result_profile(self) -> ProviderProfile:
+        orig = getattr(self, "_orig", None)
         return ProviderProfile(
             id=self._id,
             name=self.name.text().strip() or self._id,
@@ -208,6 +210,8 @@ class _ProfileDialog(QDialog):
                 "vision": self.vision_model.text().strip(),
                 "fast": self.fast_model.text().strip(),
             },
+            capabilities=dict(orig.capabilities) if orig is not None else {},
+            extra=dict(orig.extra) if orig is not None else {},
         )
 
 

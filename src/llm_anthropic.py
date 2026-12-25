@@ -45,12 +45,20 @@ def to_anthropic_tools(tools: list[dict]) -> list[dict]:
     ]
 
 
+def extract_system_text(messages: list[dict]) -> str:
+    parts = [str(m.get("content", "")).strip() for m in messages if m.get("role") == "system"]
+    return "\n\n".join(p for p in parts if p)
+
+
 def to_anthropic_messages(messages: list[dict]) -> list[dict]:
     out: list[dict] = []
     i = 0
     while i < len(messages):
         m = messages[i]
         role = m.get("role", "user")
+        if role == "system":
+            i += 1
+            continue
         if role == "tool":
             blocks = []
             while i < len(messages) and messages[i].get("role") == "tool":
@@ -90,7 +98,11 @@ def to_anthropic_messages(messages: list[dict]) -> list[dict]:
         content = m.get("content", "")
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
-        out.append({"role": "assistant" if role == "assistant" else "user", "content": content})
+        new_role = "assistant" if role == "assistant" else "user"
+        if out and out[-1]["role"] == new_role and isinstance(out[-1]["content"], list) and isinstance(content, list):
+            out[-1]["content"] = out[-1]["content"] + content
+        else:
+            out.append({"role": new_role, "content": content})
         i += 1
     return out
 
@@ -216,6 +228,10 @@ class AnthropicClient:
 
     def chat_with_tools(self, messages: list[dict], tools: list[dict]) -> ToolReply:
         payload = self._base_payload(to_anthropic_messages(messages))
+        sys_extra = extract_system_text(messages)
+        if sys_extra:
+            base_sys = payload.get("system", "")
+            payload["system"] = (base_sys + "\n\n" + sys_extra).strip() if base_sys else sys_extra
         if tools:
             payload["tools"] = to_anthropic_tools(tools)
         data = self._post(payload).json()

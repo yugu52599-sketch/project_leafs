@@ -136,6 +136,17 @@ class AnthropicClientTests(unittest.TestCase):
             chunks = list(c.reply_stream("hi"))
         self.assertEqual("".join(chunks), "你好")
 
+    def test_chat_with_tools_extracts_system_role(self):
+        c = AnthropicClient("k", "https://api.anthropic.com", "m", "")
+        resp = FakeResp(json_data={"content": [{"type": "text", "text": "ok"}]})
+        msgs = [{"role": "system", "content": "SYS"}, {"role": "user", "content": "hi"}]
+        with mock.patch("requests.post", return_value=resp) as post:
+            c.chat_with_tools(msgs, [])
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(body["system"], "SYS")
+        self.assertEqual(len(body["messages"]), 1)
+        self.assertEqual(body["messages"][0]["role"], "user")
+
     def test_chat_with_tools_parses_tool_use(self):
         c = AnthropicClient("k", "https://api.anthropic.com", "m", "sys")
         resp = FakeResp(
@@ -181,6 +192,13 @@ class FactoryTests(unittest.TestCase):
     def test_create_client_dispatch(self):
         self.assertIsInstance(create_client(self._profile("openai_chat")), ChatClient)
         self.assertIsInstance(create_client(self._profile("anthropic_messages")), AnthropicClient)
+
+    def test_create_client_reasoning_effort_override(self):
+        c = create_client(self._profile("openai_chat"), reasoning_effort="high")
+        self.assertEqual(c._reasoning_effort, "high")
+        p = self._profile("openai_chat")
+        p.extra = {"reasoning_effort": "low"}
+        self.assertEqual(create_client(p)._reasoning_effort, "low")
 
     def test_probe_capabilities(self):
         def fake_post(url, *args, **kwargs):

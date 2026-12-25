@@ -327,7 +327,7 @@ def load_settings() -> Settings:
             "AUTO_TOPIC_PROMPT",
             "请你在不依赖用户输入的情况下，主动发起一个自然的新话题，保持角色语气，内容简短并有互动感。",
         ).strip(),
-        active_characters=_to_list(os.getenv("ACTIVE_CHARACTERS", "mutsumi"), ("mutsumi",)),
+        active_characters=_to_list(os.getenv("ACTIVE_CHARACTERS", "mutsumi,sakiko"), ("mutsumi", "sakiko")),
         max_onscreen_characters=max(1, int(os.getenv("MAX_ONSCREEN_CHARACTERS", "3"))),
         max_detached_windows=max(0, int(os.getenv("MAX_DETACHED_WINDOWS", "1"))),
         group_chime_probability=min(1.0, max(0.0, _to_float(os.getenv("GROUP_CHIME_PROBABILITY", "0.35"), 0.35))),

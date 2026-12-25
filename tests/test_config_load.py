@@ -32,7 +32,7 @@ class ConfigLoadTests(unittest.TestCase):
     def test_defaults(self):
         s = self._load()
         self.assertEqual(s.llm_reasoning_effort, "none")
-        self.assertEqual(s.active_characters, ["mutsumi"])
+        self.assertEqual(s.active_characters, ["mutsumi", "sakiko"])
         self.assertIs(s.agent_enabled, False)
         self.assertEqual(s.screen_awareness_interval_seconds, 45)
         self.assertIs(s.screen_awareness_enabled, True)

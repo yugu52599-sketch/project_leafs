@@ -10,6 +10,8 @@ import sys
 import time as _time_module
 from pathlib import Path
 
+from src.env_file import EnvFile as _EnvFile
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
@@ -134,63 +136,6 @@ QPushButton {
     padding: 4px 12px;
 }
 """
-
-
-# ── .env file handler ───────────────────────────────────────
-
-class _EnvFile:
-    """Read/write .env while preserving comments and blank lines."""
-
-    def __init__(self, path: Path) -> None:
-        self._path = path
-        self._lines: list[str] = []
-        self._key_index: dict[str, int] = {}  # key → line index
-
-    def load(self) -> dict[str, str]:
-        """Parse .env and return key→value dict."""
-        raw: dict[str, str] = {}
-        self._lines = []
-        self._key_index = {}
-
-        if not self._path.exists():
-            return raw
-
-        text = self._path.read_text(encoding="utf-8-sig")
-        for i, line in enumerate(text.splitlines(keepends=True)):
-            self._lines.append(line)
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$", stripped)
-            if not m:
-                # multi-line value or malformed — skip for now
-                continue
-            key = m.group(1)
-            val = m.group(2).strip()
-            # strip surrounding quotes
-            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
-                val = val[1:-1]
-            raw[key] = val
-            self._key_index[key] = i
-        return raw
-
-    def save(self, updates: dict[str, str]) -> None:
-        """Write key=value updates back, preserving existing structure."""
-        for key, value in updates.items():
-            new_line = f"{key}={value}\n"
-            if key in self._key_index:
-                idx = self._key_index[key]
-                # keep original trailing newline style
-                self._lines[idx] = new_line
-            else:
-                # append new key
-                if self._lines and not self._lines[-1].endswith("\n"):
-                    self._lines.append("\n")
-                self._lines.append(new_line)
-                self._key_index[key] = len(self._lines) - 1
-
-        content = "".join(self._lines)
-        self._path.write_text(content, encoding="utf-8")
 
 
 # ── form helpers ────────────────────────────────────────────

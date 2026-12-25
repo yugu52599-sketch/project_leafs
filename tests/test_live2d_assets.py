@@ -79,6 +79,19 @@ class Live2DAssetsTests(unittest.TestCase):
             self.assertIn(cls, HTML)
         self.assertIn("wheel", HTML)
 
+    def test_desktop_ui_has_no_qt_mouse_drag_overrides(self):
+        src = (ROOT / "src" / "desktop_ui.py").read_text(encoding="utf-8")
+        self.assertNotIn("_DragHandle", src)
+        self.assertNotIn("_DragWebView", src)
+        self.assertNotIn("def mouseMoveEvent", src)
+
+    def test_desktop_ui_registers_bridge(self):
+        src = (ROOT / "src" / "desktop_ui.py").read_text(encoding="utf-8")
+        self.assertIn("QWebChannel", src)
+        self.assertIn('registerObject("leaf"', src)
+        self.assertIn("_ClickThroughWatcher", src)
+        self.assertIn("WS_EX_TRANSPARENT", src)
+
 
 if __name__ == "__main__":
     unittest.main()

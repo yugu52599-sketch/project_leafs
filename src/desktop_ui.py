@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,7 +16,9 @@ import time
 from urllib.parse import urlencode
 from urllib.request import urlretrieve
 
-from PySide6.QtCore import QObject, QTimer, QUrl, Qt
+from PySide6.QtCore import QObject, QTimer, QUrl, Qt, Slot
+from PySide6.QtGui import QCursor
+from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
@@ -30,7 +33,21 @@ from PySide6.QtWidgets import (
 )
 
 from src import ui_theme
-from src.ui_protocol import assign_windows, menu_actions, parse_command_line, window_size_for
+from src.ui_protocol import (
+    anchored_origin,
+    assign_windows,
+    clamp_scale,
+    format_window_state,
+    menu_actions,
+    parse_command_line,
+    parse_hit_rects,
+    parse_window_state,
+    resolve_window_origin,
+    scaled_window_size,
+    should_be_click_through,
+    step_drag,
+    window_size_for,
+)
 
 _ACTION_LABELS = {
     "group_chat": "她们聊聊",
@@ -38,12 +55,18 @@ _ACTION_LABELS = {
     "text_input": "打字输入",
     "interrupt": "打断",
     "agent": "让她帮忙…",
+    "zoom_in": "放大",
+    "zoom_out": "缩小",
     "detach": "拆出窗口",
     "attach": "收回窗口",
     "settings": "设置",
     "toggle_awareness": "暂停/恢复感知",
     "quit": "退出",
 }
+
+_GWL_EXSTYLE = -20
+_WS_EX_TRANSPARENT = 0x20
+_WS_EX_LAYERED = 0x80000
 
 
 def webview_chromium_flags() -> str:
@@ -79,6 +102,31 @@ def _ensure_ui_libs(ui_dir: Path) -> None:
             print(f"[UI] 下载库文件失败：{filename}，首次启动可能无法显示模型。")
 
 
+def _set_window_click_through(hwnd: int, enabled: bool) -> bool:
+    """Toggle WS_EX_TRANSPARENT on a top-level window (Windows only)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        get_style = user32.GetWindowLongPtrW
+        set_style = user32.SetWindowLongPtrW
+        get_style.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        get_style.restype = ctypes.c_ssize_t
+        set_style.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+        set_style.restype = ctypes.c_ssize_t
+        style = get_style(int(hwnd), _GWL_EXSTYLE)
+        if enabled:
+            new_style = style | _WS_EX_TRANSPARENT | _WS_EX_LAYERED
+        else:
+            new_style = (style | _WS_EX_LAYERED) & ~_WS_EX_TRANSPARENT
+        if new_style != style:
+            set_style(int(hwnd), _GWL_EXSTYLE, new_style)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        print(f"[UI] 切换点击穿透失败：{exc}")
+        return False
+
+
 class _SilentStaticHandler(SimpleHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:  # noqa: D401
         return
@@ -109,7 +157,6 @@ class _LocalStaticServer:
         self._server.serve_forever()
 
 
-
 class _ConsolePage(QWebEnginePage):
     """Forward page warnings/errors to the console window (helps debugging)."""
 
@@ -122,91 +169,83 @@ class _ConsolePage(QWebEnginePage):
             pass
 
 
-class _DragWebView(QWebEngineView):
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._press_global = None
-        self._press_window_pos = None
-        self._dragged = False
-        self.context_menu_callback = None
-        self.click_callback = None
+class _LeafBridge(QObject):
+    """QWebChannel object exposed to live2d.html as `leaf`."""
 
-    def contextMenuEvent(self, event) -> None:  # noqa: N802
-        # QWebEngineView swallows right-clicks into its own page menu; intercept and use ours.
-        if self.context_menu_callback is not None:
-            self.context_menu_callback(event.pos())
-            event.accept()
+    def __init__(self, window) -> None:
+        super().__init__()
+        self._win = window
+
+    @Slot(str)
+    def dragStart(self, char_id: str) -> None:  # noqa: N802
+        self._win.drag_start(char_id)
+
+    @Slot(float, float)
+    def dragBy(self, dx: float, dy: float) -> None:  # noqa: N802
+        self._win.drag_by(dx, dy)
+
+    @Slot()
+    def dragEnd(self) -> None:  # noqa: N802
+        self._win.drag_end()
+
+    @Slot(str)
+    def charClick(self, char_id: str) -> None:  # noqa: N802
+        self._win.on_char_click(char_id)
+
+    @Slot(str, str)
+    def action(self, char_id: str, action: str) -> None:
+        self._win.on_bridge_action(char_id, action)
+
+    @Slot(str)
+    def menu(self, char_id: str) -> None:
+        self._win.on_menu_requested(char_id)
+
+    @Slot(str, int)
+    def zoom(self, char_id: str, direction: int) -> None:
+        self._win.on_zoom_requested(direction)
+
+    @Slot(str)
+    def setHitRects(self, rects_json: str) -> None:  # noqa: N802
+        self._win.on_hit_rects(rects_json)
+
+
+class _ClickThroughWatcher(QObject):
+    """Polls the global cursor and toggles WS_EX_TRANSPARENT for one pet window."""
+
+    def __init__(self, window, input_open_fn=None, enabled: bool = True, interval_ms: int = 50) -> None:
+        super().__init__(window)
+        self._win = window
+        self._input_open = input_open_fn or (lambda: False)
+        self._enabled = bool(enabled)
+        self._timer = QTimer(self)
+        self._timer.setInterval(interval_ms)
+        self._timer.timeout.connect(self._tick)
+        if self._enabled:
+            self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+
+    def _tick(self) -> None:
+        if not self._enabled:
             return
-        super().contextMenuEvent(event)
-
-    def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._press_global = event.globalPosition().toPoint()
-            self._press_window_pos = self.window().pos()
-            self._dragged = False
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._press_global is not None and self._press_window_pos is not None:
-            now = event.globalPosition().toPoint()
-            delta = now - self._press_global
-            if delta.manhattanLength() > 4:
-                self._dragged = True
-                self.window().move(self._press_window_pos + delta)
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            was_click = self._press_global is not None and not self._dragged
-            self._press_global = None
-            self._press_window_pos = None
-            if was_click and self.click_callback is not None:
-                self.click_callback(event.position().toPoint())
-        super().mouseReleaseEvent(event)
-
-
-class _DragHandle(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._press_global = None
-        self._press_window_pos = None
-        self.context_menu_callback = None
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setStyleSheet("background: rgba(0, 0, 0, 0.01);")
-        self.setCursor(Qt.CursorShape.SizeAllCursor)
-
-    def contextMenuEvent(self, event) -> None:  # noqa: N802
-        if self.context_menu_callback is not None:
-            self.context_menu_callback(event.pos())
-            event.accept()
+        if not QApplication.instance():
             return
-        super().contextMenuEvent(event)
-
-    def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._press_global = event.globalPosition().toPoint()
-            self._press_window_pos = self.window().pos()
-            event.accept()
+        try:
+            cursor = QCursor.pos()
+        except Exception:  # noqa: BLE001
             return
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._press_global is not None and self._press_window_pos is not None:
-            now = event.globalPosition().toPoint()
-            delta = now - self._press_global
-            self.window().move(self._press_window_pos + delta)
-            event.accept()
-            return
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._press_global = None
-            self._press_window_pos = None
-            event.accept()
-            return
-        super().mouseReleaseEvent(event)
+        flag = should_be_click_through(
+            cursor=(cursor.x(), cursor.y()),
+            win_origin=(self._win.x(), self._win.y()),
+            rects=getattr(self._win, "_hit_rects", []),
+            has_rects=bool(getattr(self._win, "_hit_rects_ready", False)),
+            dragging=bool(getattr(self._win, "_dragging", False)),
+            input_open=bool(self._input_open()),
+            enabled=self._enabled,
+        )
+        if flag != bool(getattr(self._win, "_click_through", False)):
+            self._win.set_click_through(flag)
 
 
 class _CharWindow(QWidget):
@@ -223,6 +262,10 @@ class _CharWindow(QWidget):
         static_server: _LocalStaticServer,
         menu_state_provider=None,
         on_menu_action=None,
+        on_char_click=None,
+        on_zoom=None,
+        on_drag_end=None,
+        on_page_loaded=None,
     ) -> None:
         super().__init__()
         self._project_root = project_root
@@ -230,6 +273,15 @@ class _CharWindow(QWidget):
         self.char_ids = [d["id"] for d in char_defs]
         self._menu_state_provider = menu_state_provider
         self._on_menu_action = on_menu_action
+        self._on_char_click = on_char_click
+        self._on_zoom = on_zoom
+        self._on_drag_end = on_drag_end
+        self._on_page_loaded = on_page_loaded
+        self._dragging = False
+        self._drag_accum: tuple[float, float] = (0.0, 0.0)
+        self._hit_rects: list[tuple[float, float, float, float]] = []
+        self._hit_rects_ready = False
+        self._click_through = False
 
         self.setWindowTitle("Project Leaf")
         self.setWindowFlags(
@@ -248,32 +300,72 @@ class _CharWindow(QWidget):
         else:
             self.move(max(0, x), max(0, y))
 
-        self._web = _DragWebView(self)
+        self._web = QWebEngineView(self)
         self._profile = QWebEngineProfile(self)
         self._web.setPage(_ConsolePage(self._profile, self._web))
         self._web.setStyleSheet("background: transparent;")
         self._web.page().setBackgroundColor(Qt.GlobalColor.transparent)
         self._web.setGeometry(0, 0, width, height)
-        self._drag_handle = _DragHandle(self)
-        self._drag_handle.setGeometry(0, 0, width, 42)
-        self._drag_handle.raise_()
+        # Page JS talks to Qt through this channel (object name: "leaf").
+        self._bridge = _LeafBridge(self)
+        self._channel = QWebChannel(self._web.page())
+        self._channel.registerObject("leaf", self._bridge)
+        self._web.page().setWebChannel(self._channel)
         self._page_loaded = False
-        self._web.loadFinished.connect(lambda ok: setattr(self, "_page_loaded", True))
-        # Right-click menu handled by Qt (overrides the web view's own page menu);
-        # a plain left-click on a character opens the on-demand text input bar.
-        self._web.context_menu_callback = self._show_context_menu
-        self._web.click_callback = self._on_click_char
-        self._drag_handle.context_menu_callback = self._show_context_menu
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.customContextMenuRequested.connect(self._show_context_menu)
+        self._web.loadFinished.connect(self._on_load_finished)
         # Loading before the window is shown gets dropped by QtWebEngine; defer to showEvent.
         self._initial_defs = list(char_defs)
 
-    def _on_click_char(self, pos) -> None:
-        if not self.char_ids or self._on_menu_action is None:
+    # ── bridge handlers (called from page JS) ────────────────
+    def drag_start(self, char_id: str = "") -> None:
+        self._dragging = True
+        self._drag_accum = (0.0, 0.0)
+
+    def drag_by(self, dx: float, dy: float) -> None:
+        ix, iy, acc = step_drag(self._drag_accum, float(dx), float(dy))
+        self._drag_accum = acc
+        if ix or iy:
+            self.move(self.x() + ix, self.y() + iy)
+
+    def drag_end(self) -> None:
+        self._dragging = False
+        self._drag_accum = (0.0, 0.0)
+        if self._on_drag_end is not None:
+            self._on_drag_end()
+
+    def on_char_click(self, char_id: str) -> None:
+        if self._on_char_click is not None:
+            self._on_char_click(char_id)
+
+    def on_bridge_action(self, char_id: str, action: str) -> None:
+        if self._on_menu_action is not None:
+            self._on_menu_action(action, char_id)
+
+    def on_menu_requested(self, char_id: str) -> None:
+        self._show_context_menu(char_id, QCursor.pos())
+
+    def on_zoom_requested(self, direction: int) -> None:
+        if self._on_zoom is not None:
+            self._on_zoom(direction)
+
+    def on_hit_rects(self, rects_json: str) -> None:
+        rects = parse_hit_rects(rects_json)
+        self._hit_rects = rects
+        self._hit_rects_ready = bool(rects)
+
+    def set_click_through(self, flag: bool) -> None:
+        flag = bool(flag)
+        if sys.platform != "win32":
             return
-        target = self._char_at(pos.x())
-        self._on_menu_action("text_input", target)
+        if _set_window_click_through(int(self.winId()), flag):
+            self._click_through = flag
+
+    def _on_load_finished(self, ok: bool) -> None:
+        self._hit_rects = []
+        self._hit_rects_ready = False
+        self._page_loaded = bool(ok)
+        if ok and self._on_page_loaded is not None:
+            self._on_page_loaded(self)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -287,16 +379,17 @@ class _CharWindow(QWidget):
         idx = min(n - 1, max(0, int(x / max(1, self.width() / n))))
         return self.char_ids[idx] if self.char_ids else ""
 
-    def _show_context_menu(self, pos) -> None:
+    def _show_context_menu(self, target: str, global_pos) -> None:
         if not self.char_ids or self._menu_state_provider is None or self._on_menu_action is None:
             return
-        target = self._char_at(pos.x())
+        if target not in self.char_ids:
+            target = self._char_at(global_pos.x() - self.x())
         state = self._menu_state_provider(target)
         actions = menu_actions(state)
         menu = QMenu(self)
         for act in actions:
             menu.addAction(_ACTION_LABELS.get(act, act))
-        chosen = menu.exec(self.mapToGlobal(pos))
+        chosen = menu.exec(global_pos)
         if chosen is None:
             return
         label = chosen.text()
@@ -330,6 +423,8 @@ class _CharWindow(QWidget):
                 }
             )
         self._page_loaded = False
+        self._hit_rects = []
+        self._hit_rects_ready = False
         page_url = QUrl(
             f"{self._static_server.base_url}/ui/live2d.html?"
             f"{urlencode({'config': json.dumps(config, ensure_ascii=False)})}"
@@ -339,8 +434,6 @@ class _CharWindow(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._web.setGeometry(0, 0, self.width(), self.height())
-        self._drag_handle.setGeometry(0, 0, self.width(), 42)
-        self._drag_handle.raise_()
 
     def run_js(self, script: str) -> None:
         if self._page_loaded:
@@ -397,6 +490,9 @@ class _InputBar(QWidget):
     def set_stop_mode(self, stop_mode: bool) -> None:
         self._stop_mode = stop_mode
         self._btn.setText("停止" if stop_mode else "发送 →")
+
+    def set_placeholder(self, text: str) -> None:
+        self._line.setPlaceholderText(text or "说点什么…")
 
     def show_for(self, cx: int, cy: int) -> None:
         self.move(int(cx - self.width() / 2), int(cy))
@@ -505,6 +601,10 @@ class DesktopController(QObject):
         x: int,
         y: int,
         max_detached: int = 1,
+        scale: float = 1.0,
+        window_state_path: Path | None = None,
+        screens_provider=None,
+        click_through_enabled: bool | None = None,
     ) -> None:
         super().__init__()
         self._max_detached = max(0, int(max_detached))
@@ -517,8 +617,8 @@ class DesktopController(QObject):
         self._order = [d["id"] for d in char_defs]
         self._detached: set[str] = set()
         self._windows: dict[str, _CharWindow] = {}
+        self._click_watchers: dict[str, _ClickThroughWatcher] = {}
         self._base_size = (width, height)
-        self._origin = (x, y)
         self._last_timestamp = -1
         self._last_state: dict[str, dict] = {}
         self._cmd_read_pos = 0
@@ -526,11 +626,69 @@ class DesktopController(QObject):
         self._approval_bar = _ApprovalBar(self._answer_approval)
         self._approval_seen_id = ""
 
+        # position / scale memory + click-through
+        self._screens_provider = screens_provider or self._default_screens
+        self._window_state_path = (
+            Path(window_state_path) if window_state_path else (state_path.parent / "pet_window.json")
+        )
+        if click_through_enabled is None:
+            self._click_through_enabled = sys.platform == "win32" and os.getenv(
+                "PET_CLICK_THROUGH", "true"
+            ).strip().lower() not in ("0", "false", "no", "off")
+        else:
+            self._click_through_enabled = bool(click_through_enabled)
+        saved = self._load_window_state()
+        self._scale = clamp_scale(saved["scale"]) if saved.get("scale") is not None else clamp_scale(scale)
+        try:
+            screens = list(self._screens_provider() or [])
+        except Exception:  # noqa: BLE001
+            screens = []
+        main_size = scaled_window_size(window_size_for(len(self._order), base=self._base_size), self._scale)
+        self._origin = resolve_window_origin((x, y), saved.get("pos"), main_size, screens)
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(400)
+        self._save_timer.timeout.connect(self._save_window_state)
+
         self._sync_windows()
         self._timer = QTimer(self)
         self._timer.setInterval(250)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
+
+    @staticmethod
+    def _default_screens() -> list[tuple[int, int, int, int]]:
+        out: list[tuple[int, int, int, int]] = []
+        try:
+            for scr in QApplication.screens():
+                g = scr.availableGeometry()
+                out.append((g.x(), g.y(), g.width(), g.height()))
+        except Exception:  # noqa: BLE001
+            pass
+        return out
+
+    # ── position / scale memory ──────────────────────────────
+    def _load_window_state(self) -> dict:
+        try:
+            raw = self._window_state_path.read_text(encoding="utf-8")
+        except OSError:
+            return {"pos": None, "scale": None}
+        return parse_window_state(raw)
+
+    def _schedule_save(self) -> None:
+        self._save_timer.start(400)
+
+    def _save_window_state(self) -> None:
+        main = self._windows.get("main")
+        if main is None:
+            return
+        try:
+            self._window_state_path.parent.mkdir(parents=True, exist_ok=True)
+            self._window_state_path.write_text(
+                format_window_state(main.x(), main.y(), self._scale), encoding="utf-8"
+            )
+        except OSError:
+            pass
 
     # ── window management ────────────────────────────────────
     def _sync_windows(self) -> None:
@@ -538,19 +696,28 @@ class DesktopController(QObject):
         for key in list(self._windows):
             if key not in mapping:
                 win = self._windows.pop(key)
+                watcher = self._click_watchers.pop(key, None)
+                if watcher is not None:
+                    watcher.stop()
                 win.close()
                 win.deleteLater()
         for key, ids in mapping.items():
             defs = [self._char_defs[i] for i in ids if i in self._char_defs]
             if key in self._windows:
-                if self._windows[key].char_ids != ids:
-                    self._windows[key].load_chars(defs)
+                win = self._windows[key]
+                if win.char_ids != ids:
+                    win.load_chars(defs)
+                base = window_size_for(len(ids), base=self._base_size) if key == "main" else self._base_size
+                wx, wy = scaled_window_size(base, self._scale)
+                if win.width() != wx or win.height() != wy:
+                    ax, ay = anchored_origin((win.x(), win.y()), (win.width(), win.height()), (wx, wy))
+                    win.setGeometry(ax, ay, wx, wy)
                 continue
             if key == "main":
-                wx, wy = window_size_for(len(ids), base=self._base_size)
+                wx, wy = scaled_window_size(window_size_for(len(ids), base=self._base_size), self._scale)
                 px, py = self._origin
             else:
-                wx, wy = self._base_size
+                wx, wy = scaled_window_size(self._base_size, self._scale)
                 px, py = self._origin[0] + 40, self._origin[1] + 40
             win = _CharWindow(
                 defs,
@@ -562,14 +729,52 @@ class DesktopController(QObject):
                 self._static_server,
                 menu_state_provider=self._menu_state,
                 on_menu_action=self._handle_action,
+                on_char_click=self._on_char_click,
+                on_zoom=self._handle_zoom,
+                on_drag_end=self._schedule_save,
+                on_page_loaded=self._replay_window,
             )
             self._windows[key] = win
+            self._click_watchers[key] = _ClickThroughWatcher(
+                win,
+                input_open_fn=lambda: self._input_bar.isVisible(),
+                enabled=self._click_through_enabled,
+            )
             win.show()
-        main = self._windows.get("main")
-        if main is not None and "main" in mapping:
-            wx, wy = window_size_for(len(mapping["main"]), base=self._base_size)
-            if main.width() != wx or main.height() != wy:
-                main.resize(wx, wy)
+
+    def _handle_zoom(self, direction: int) -> None:
+        try:
+            step = int(direction)
+        except (TypeError, ValueError):
+            return
+        if not step:
+            return
+        new_scale = clamp_scale(self._scale + 0.08 * (1 if step > 0 else -1))
+        if new_scale == self._scale:
+            return
+        for key, win in self._windows.items():
+            base = window_size_for(len(win.char_ids), base=self._base_size) if key == "main" else self._base_size
+            new_size = scaled_window_size(base, new_scale)
+            new_origin = anchored_origin((win.x(), win.y()), (win.width(), win.height()), new_size)
+            win.setGeometry(new_origin[0], new_origin[1], new_size[0], new_size[1])
+        self._scale = new_scale
+        self._schedule_save()
+
+    def _on_char_click(self, cid: str) -> None:
+        status = str((self._last_state.get(cid) or {}).get("status", "idle"))
+        self._input_bar.set_stop_mode(status in ("thinking", "speaking", "working"))
+        name = str((self._char_defs.get(cid) or {}).get("name", "")) or cid
+        self._input_bar.set_placeholder(f"对 {name} 说…")
+        for key in self._window_keys_for(cid):
+            win = self._windows[key]
+            try:
+                idx = win.char_ids.index(cid)
+            except ValueError:
+                idx = 0
+            n = max(1, len(win.char_ids))
+            cx = win.x() + int(win.width() * (idx + 0.5) / n)
+            self._input_bar.show_for(cx, win.y() + win.height() - 54)
+            break
 
     # ── state sync ───────────────────────────────────────────
     def _append_command(self, payload: dict) -> None:
@@ -608,6 +813,10 @@ class DesktopController(QObject):
             self._append_command({"type": "interrupt"})
         elif action == "agent":
             self._append_command({"type": "work_mode_on"})
+        elif action == "zoom_in":
+            self._handle_zoom(1)
+        elif action == "zoom_out":
+            self._handle_zoom(-1)
         elif action == "toggle_awareness":
             self._append_command({"type": "toggle_awareness"})
         elif action == "detach":
@@ -622,14 +831,7 @@ class DesktopController(QObject):
         elif action == "quit":
             self._append_command({"type": "quit"})
         elif action == "text_input":
-            status = str((self._last_state.get(target) or {}).get("status", "idle"))
-            self._input_bar.set_stop_mode(status in ("thinking", "speaking", "working"))
-            win = None
-            for key in self._window_keys_for(target):
-                win = self._windows.get(key)
-                break
-            if win is not None:
-                self._input_bar.show_for(win.x() + win.width() // 2, win.y() + win.height() - 54)
+            self._on_char_click(target)
 
     def _window_keys_for(self, char_id: str) -> list[str]:
         return [key for key, win in self._windows.items() if char_id in win.char_ids]
@@ -639,7 +841,12 @@ class DesktopController(QObject):
         if timestamp <= self._last_timestamp:
             return
         self._last_timestamp = timestamp
-        self._chatting = bool(payload.get("chatting", False))
+        chatting = bool(payload.get("chatting", False))
+        if chatting != self._chatting:
+            self._chatting = chatting
+            chat_js = "true" if chatting else "false"
+            for win in self._windows.values():
+                win.run_js(f"window.setLive2DChatting({chat_js});")
         chars = payload.get("characters")
         if not isinstance(chars, dict):
             chars = {
@@ -655,21 +862,54 @@ class DesktopController(QObject):
             status = str(info.get("status", "idle"))
             emotion = str(info.get("emotion", "") or "")
             voice = str(info.get("voice", "") or "")
+            text = str(info.get("text", "") or "")
+            try:
+                text_id = int(info.get("text_id", 0) or 0)
+            except (TypeError, ValueError):
+                text_id = 0
             prev = self._last_state.get(cid, {})
+            cid_js = json.dumps(cid, ensure_ascii=False)
             if status != prev.get("status"):
-                cid_js = json.dumps(cid, ensure_ascii=False)
                 status_js = json.dumps(status, ensure_ascii=False)
                 for key in self._window_keys_for(cid):
                     self._windows[key].run_js(f"window.setLive2DStatus({cid_js}, {status_js});")
             if emotion and emotion != prev.get("emotion"):
-                cid_js = json.dumps(cid, ensure_ascii=False)
                 emo_js = json.dumps(emotion, ensure_ascii=False)
                 voice_js = json.dumps(voice, ensure_ascii=False)
                 for key in self._window_keys_for(cid):
                     self._windows[key].run_js(
                         f"window.setLive2DEmotion({cid_js}, {emo_js}, {voice_js});"
                     )
-            self._last_state[cid] = {"status": status, "emotion": emotion, "voice": voice}
+            if text and text_id and text_id != prev.get("text_id", 0):
+                text_js = json.dumps(text, ensure_ascii=False)
+                for key in self._window_keys_for(cid):
+                    self._windows[key].run_js(f"window.setLive2DBubble({cid_js}, {text_js});")
+            self._last_state[cid] = {
+                "status": status,
+                "emotion": emotion,
+                "voice": voice,
+                "text": text,
+                "text_id": text_id,
+            }
+
+    def _replay_window(self, win) -> None:
+        """Re-send the full current state after a page (re)load."""
+        for cid in win.char_ids:
+            st = self._last_state.get(cid) or {}
+            cid_js = json.dumps(cid, ensure_ascii=False)
+            status = str(st.get("status", "idle"))
+            win.run_js(f"window.setLive2DStatus({cid_js}, {json.dumps(status, ensure_ascii=False)});")
+            emotion = str(st.get("emotion", "") or "")
+            if emotion:
+                voice = str(st.get("voice", "") or "")
+                win.run_js(
+                    f"window.setLive2DEmotion({cid_js}, {json.dumps(emotion, ensure_ascii=False)}, "
+                    f"{json.dumps(voice, ensure_ascii=False)});"
+                )
+            text = str(st.get("text", "") or "")
+            if text:
+                win.run_js(f"window.setLive2DBubble({cid_js}, {json.dumps(text, ensure_ascii=False)});")
+        win.run_js(f"window.setLive2DChatting({'true' if self._chatting else 'false'});")
 
     def _apply_window_commands(self) -> None:
         try:
@@ -690,7 +930,11 @@ class DesktopController(QObject):
             if not cmd:
                 continue
             ctype = str(cmd.get("type", ""))
-            if ctype.startswith("detach:"):
+            if ctype == "interrupt":
+                for win in self._windows.values():
+                    for cid in win.char_ids:
+                        win.run_js(f"window.clearLive2DBubble({json.dumps(cid, ensure_ascii=False)});")
+            elif ctype.startswith("detach:"):
                 cid = ctype.split(":", 1)[1]
                 if (
                     cid in self._char_defs
@@ -765,6 +1009,7 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=500)
     parser.add_argument("--x", type=int, default=-1)
     parser.add_argument("--y", type=int, default=-1)
+    parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--max-detached", type=int, default=1)
     args = parser.parse_args()
 
@@ -806,6 +1051,7 @@ def main() -> None:
         x=args.x,
         y=args.y,
         max_detached=args.max_detached,
+        scale=args.scale,
     )
     if not controller._windows:
         print("[UI] 没有可显示的角色（characters 为空）。")

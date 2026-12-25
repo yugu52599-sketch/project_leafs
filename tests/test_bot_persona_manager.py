@@ -70,7 +70,8 @@ class BotPersonaManagerTests(unittest.TestCase):
         pm = PersonaManager(root / "characters")
         active = pm.load()
         self.assertEqual(active, "mutsumi")
-        self.assertTrue({"mutsumi", "sakiko", "hushenfu"} <= set(pm.all_personas))
+        self.assertTrue({"mutsumi", "sakiko"} <= set(pm.all_personas))
+        self.assertNotIn("hushenfu", pm.all_personas)
 
 
 if __name__ == "__main__":

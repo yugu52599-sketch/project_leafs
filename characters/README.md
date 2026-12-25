@@ -23,15 +23,11 @@ characters/
 │     ├─ mutsumi/{normal,excited,cold,doubt}/
 │     ├─ mortis/{normal,excited,cold,doubt}/
 │     └─ reference_texts.json
-├─ sakiko/                      # 丰川祥子（桌面 + Bot；暂无语音）
-│  ├─ character.json
-│  ├─ role_card.json            # 桌面角色卡（与用户的关系）
-│  ├─ role_card_bot.json        # Bot 群聊角色卡
-│  └─ live2d/341_jh_school_winter-2023/
-└─ hushenfu/                    # 狐神抚（仅 Bot）
+└─ sakiko/                      # 丰川祥子（桌面 + Bot；暂无语音）
    ├─ character.json
-   ├─ role_card_hushenfu.json
-   └─ hushenfu_bot_preset.json
+   ├─ role_card.json            # 桌面角色卡（与用户的关系）
+   ├─ role_card_bot.json        # Bot 群聊角色卡
+   └─ live2d/341_jh_school_winter-2023/
 ```
 
 > 权重与模型文件（`live2d/`、`tts/`）不进 git、不进分享包；`emotions/` 目前只在本地/仓库内使用，分享包会排除。

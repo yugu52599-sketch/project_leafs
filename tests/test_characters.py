@@ -108,7 +108,7 @@ class CharactersTests(unittest.TestCase):
         packs = load_characters(root / "characters")
         self.assertIn("mutsumi", packs)
         self.assertIn("sakiko", packs)
-        self.assertIn("hushenfu", packs)
+        self.assertNotIn("hushenfu", packs)
         self.assertEqual(packs["mutsumi"].agent.get("role"), "lead")
         self.assertGreaterEqual(len(voice_configs(packs["mutsumi"])), 2)
 

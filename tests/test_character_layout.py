@@ -12,7 +12,8 @@ CHARS = ROOT / "characters"
 class CharacterLayoutTests(unittest.TestCase):
     def test_all_character_asset_paths_exist(self):
         packs = load_characters(CHARS)
-        self.assertTrue({"mutsumi", "sakiko", "hushenfu"} <= set(packs))
+        self.assertTrue({"mutsumi", "sakiko"} <= set(packs))
+        self.assertNotIn("hushenfu", packs)
         for pack in packs.values():
             desktop = pack.desktop or {}
             for key in ("role_card_path", "world_book_path", "preset_json_path"):

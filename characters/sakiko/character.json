@@ -2,12 +2,19 @@
   "format": "character-v1",
   "id": "sakiko",
   "name": "丰川祥子",
-  "aliases": ["祥子", "小祥", "祥酱", "丰川祥子", "sakiko", "oblivionis"],
+  "aliases": [
+    "祥子",
+    "小祥",
+    "祥酱",
+    "丰川祥子",
+    "sakiko",
+    "oblivionis"
+  ],
   "accent_color": "#4C6FA8",
   "self_description": "蓝色双马尾的少女",
   "desktop": {
     "role_card_path": "characters/sakiko/role_card_sakiko.json",
-    "world_book_path": "world_book_ave_mujica_2025.json",
+    "world_book_path": "world_book_mygo_mujica.json",
     "preset_json_path": "",
     "live2d": {
       "model_path": "characters/sakiko/live2d/341_jh_school_winter-2023/index.json",
@@ -17,10 +24,20 @@
   },
   "bot": {
     "role_card_path": "characters/sakiko/role_card_sakiko.json",
-    "world_book_path": "world_book_ave_mujica_2025.json",
+    "world_book_path": "world_book_mygo_mujica.json",
     "preset_json_path": "",
     "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。祥子的口癖 desuwa 保留罗马字写法。",
-    "trigger_keywords": ["丰川祥子", "小祥", "祥酱", "sakiko", "oblivionis", "换祥子", "切祥子", "叫祥子", "祥子出来"],
+    "trigger_keywords": [
+      "丰川祥子",
+      "小祥",
+      "祥酱",
+      "sakiko",
+      "oblivionis",
+      "换祥子",
+      "切祥子",
+      "叫祥子",
+      "祥子出来"
+    ],
     "switch_notice": "哼，找我有什么事desuwa？",
     "supports_mortis_voice": false,
     "force_voice": null,
@@ -28,7 +45,15 @@
   },
   "agent": {
     "role": "companion",
-    "tools": ["read_file", "write_file", "edit_file", "list_dir", "grep", "run_command", "web_fetch"],
+    "tools": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "list_dir",
+      "grep",
+      "run_command",
+      "web_fetch"
+    ],
     "model_profile": "",
     "persona_note": ""
   }

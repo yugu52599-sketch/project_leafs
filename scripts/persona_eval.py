@@ -106,7 +106,7 @@ def _old_system_prompt() -> str:
         preset_text = "\n\n".join(x for x in ptexts if x)
     except Exception:  # noqa: BLE001
         preset_text = ""
-    world_text = config._load_context_text(str(ROOT / "world_book_ave_mujica_2025.json"))
+    world_text = config._load_context_text(str(ROOT / "world_book_mygo_mujica.json"))
     parts = ["在不违背角色卡与设定的前提下，请用自然口语化中文回复。"]
     if preset_text:
         parts.append(preset_text)

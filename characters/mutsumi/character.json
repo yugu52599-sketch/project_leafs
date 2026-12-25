@@ -16,7 +16,7 @@
   "self_description": "绿色长发的少女",
   "desktop": {
     "role_card_path": "characters/mutsumi/role_card.json",
-    "world_book_path": "world_book_ave_mujica_2025.json",
+    "world_book_path": "world_book_mygo_mujica.json",
     "preset_json_path": "presets/preset_clean.json",
     "live2d": {
       "model_path": "338_casual-2023/model.json",
@@ -139,7 +139,7 @@
   },
   "bot": {
     "role_card_path": "characters/mutsumi/role_card_bot.json",
-    "world_book_path": "world_book_ave_mujica_2025.json",
+    "world_book_path": "world_book_mygo_mujica.json",
     "preset_json_path": "",
     "base_prompt": "在不违背角色卡与设定的前提下，用自然口语化中文回复；直接输出台词，不要动作描写、旁白、markdown 或引号、括号、星号包裹。",
     "trigger_keywords": [

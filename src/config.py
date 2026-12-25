@@ -154,6 +154,10 @@ def _resolve_optional_file_path(raw_path: str, project_root: Path, env_name: str
     fallback = _find_in_characters(project_root, file_path.name)
     if fallback:
         return fallback
+    if file_path.name == "world_book_ave_mujica_2025.json":
+        renamed = project_root / "world_book_mygo_mujica.json"
+        if renamed.is_file():
+            return str(renamed.resolve())
     raise ValueError(f"{env_name} 无效：{file_path}")
 
 

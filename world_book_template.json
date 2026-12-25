@@ -1,60 +1,72 @@
 {
-  "_comment": "世界书模板（可直接填写）。JSON 不支持真正注释，所以用 _comment 字段承载说明。",
+  "format": "world-book-v2",
+  "_comment": "世界书模板 v2。config 读取 sections 的 title/content；id/category/keywords 为结构化元数据（可选，便于未来检索与维护）。",
   "_usage": [
     "1. 把每个 section 的 content 改成你的世界观内容",
-    "2. 不需要的 section 可删掉",
-    "3. 在 .env 里设置 WORLD_BOOK_PATH=world_book_template.json（或你另存的文件名）"
+    "2. 不需要的 section 可删掉；category 建议用 guide/history/setting/character/mygo/mujica/quote 这类分组",
+    "3. 在角色包的 desktop.world_book_path / bot.world_book_path 或 .env 的 WORLD_BOOK_PATH 里指向你的世界书文件"
   ],
   "meta": {
     "name": "世界书模板",
-    "version": "1.0.0",
-    "language": "zh-CN"
+    "version": "2.0.0",
+    "language": "zh-CN",
+    "covers": [],
+    "timeline_order": [],
+    "source_note": "",
+    "usage": "写清楚本世界书的使用规则（时间线、与角色卡的优先级、剧透边界等）。"
   },
   "sections": [
     {
-      "title": "世界观总述",
-      "_comment": "一句话到一段话说明世界核心设定（时代、基调、核心冲突）",
-      "content": "【填写示例】这是一个近未来都市世界，超自然现象与日常生活并存。"
+      "id": "usage",
+      "category": "guide",
+      "title": "使用说明",
+      "keywords": [
+        "设定"
+      ],
+      "content": "【填写】时间线、与角色卡的优先级、剧透边界、写作约束。"
     },
     {
-      "title": "时代与科技/魔法水平",
-      "_comment": "写清楚生产力、交通、通信、医疗、超能力体系等",
-      "content": "【填写】现代科技为主，少数机构掌握可验证的超自然技术。"
+      "id": "timeline",
+      "category": "guide",
+      "title": "时间线",
+      "keywords": [
+        "时间线"
+      ],
+      "content": "【填写】按顺序列出关键事件，并标注出处（如第几话）。"
     },
     {
-      "title": "地理与区域",
-      "_comment": "主要国家/城市/据点，建议分点写",
-      "content": "【填写】\n- 中心城市：\n- 边境区域：\n- 关键禁区："
+      "id": "ep-01",
+      "category": "story",
+      "title": "第 1 话 · 标题",
+      "keywords": [],
+      "content": "【填写】分集/分章梗概：每话 2–4 句，写清关键事件与名场面。"
     },
     {
-      "title": "组织与势力",
-      "_comment": "谁在影响世界，目标是什么，相互关系怎样",
-      "content": "【填写】\n- 势力A：目标...\n- 势力B：目标...\n- 对立/合作关系：..."
+      "id": "char-example",
+      "category": "character",
+      "title": "角色名（所属）",
+      "keywords": [
+        "角色名"
+      ],
+      "content": "【填写】学校/位置/性格/口癖称呼/关系/名台词（附出处）。"
     },
     {
-      "title": "关键人物关系网",
-      "_comment": "只写稳定背景，不写会频繁变化的短期剧情",
-      "content": "【填写】\n- 人物A 与 人物B：\n- 人物C 与 组织D："
+      "id": "quotes",
+      "category": "quote",
+      "title": "名台词清单",
+      "keywords": [
+        "台词"
+      ],
+      "content": "【填写】「台词」——说话人（出处第几话）"
     },
     {
-      "title": "规则与禁忌",
-      "_comment": "世界里的硬规则（必须遵守）与禁区（触发后果）",
-      "content": "【填写】\n1. \n2. \n3. "
-    },
-    {
-      "title": "常用术语词典",
-      "_comment": "避免模型胡编名词。写术语=定义 的形式",
-      "content": "【填写】\n- 术语A：\n- 术语B：\n- 术语C："
-    },
-    {
-      "title": "时间线（历史大事）",
-      "_comment": "按时间顺序写关键事件，减少前后冲突",
-      "content": "【填写】\n- YYYY：事件1\n- YYYY：事件2\n- YYYY：事件3"
-    },
-    {
-      "title": "叙事风格偏好（可选）",
-      "_comment": "这里只放风格偏好，不要覆盖角色卡核心身份",
-      "content": "【填写】整体语气偏克制，优先具体细节，避免空泛总结。"
+      "id": "uncertain",
+      "category": "guide",
+      "title": "不确定细节与写作边界",
+      "keywords": [
+        "边界"
+      ],
+      "content": "【填写】原作未明确的细节、禁止编造的内容、敏感话题分寸。"
     }
   ]
 }

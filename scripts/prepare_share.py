@@ -38,7 +38,7 @@ WHITELIST_FILES = (
     "launch.bat",
     "run_bot.py",
     "world_book_template.json",
-    "world_book_ave_mujica_2025.json",
+    "world_book_mygo_mujica.json",
 )
 
 

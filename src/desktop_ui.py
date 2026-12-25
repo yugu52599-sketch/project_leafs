@@ -25,11 +25,16 @@ from PySide6.QtWidgets import (
 def _ensure_ui_libs(ui_dir: Path) -> None:
     libs_dir = ui_dir / "libs"
     libs_dir.mkdir(parents=True, exist_ok=True)
+    # Naming note: live2d.min.js is actually pixi-live2d-display's index bundle,
+    # live2d.runtime.min.js is the upstream Cubism 2 core (classic live2d.min.js),
+    # cubism4.min.js + live2dcubismcore.min.js add Cubism 3/4 (.moc3) support.
     targets = {
         "pixi.min.js": "https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js",
         "live2d.runtime.min.js": "https://cdn.jsdelivr.net/gh/stevenjoezhang/live2d-widget@latest/live2d.min.js",
         "cubism2.min.js": "https://cdn.jsdelivr.net/npm/pixi-live2d-display/dist/cubism2.min.js",
         "live2d.min.js": "https://cdn.jsdelivr.net/npm/pixi-live2d-display/dist/index.min.js",
+        "cubism4.min.js": "https://cdn.jsdelivr.net/npm/pixi-live2d-display/dist/cubism4.min.js",
+        "live2dcubismcore.min.js": "https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js",
     }
     for filename, url in targets.items():
         out_path = libs_dir / filename
@@ -332,7 +337,20 @@ class Live2DWindow(QWidget):
 
         model_rel = model_path.resolve().relative_to(self._project_root.resolve()).as_posix()
         model_url = f"{self._static_server.base_url}/{model_rel}"
-        page_url = QUrl(f"{self._static_server.base_url}/ui/live2d.html?{urlencode({'model': model_url})}")
+        char_config = [
+            {
+                "id": "main",
+                "name": "",
+                "modelUrl": model_url,
+                "idleMotion": None,
+                "expressions": {},
+                "motions": {},
+            }
+        ]
+        page_url = QUrl(
+            f"{self._static_server.base_url}/ui/live2d.html?"
+            f"{urlencode({'config': json.dumps(char_config, ensure_ascii=False)})}"
+        )
         self._web.load(page_url)
 
         self._controls = _ControlsWindow(self._send_text_command, self._send_voice_command)

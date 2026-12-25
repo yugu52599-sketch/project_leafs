@@ -10,8 +10,8 @@
     "world_book_path": "world_book_ave_mujica_2025.json",
     "preset_json_path": "",
     "live2d": {
-      "model_path": "characters/sakiko/live2d/model.json",
-      "idle_motion": "idle01"
+      "model_path": "characters/sakiko/live2d/341_jh_school_winter-2023/index.json",
+      "idle_motion": ""
     },
     "voices": []
   },

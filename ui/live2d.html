@@ -3,111 +3,263 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Live2D Desktop UI</title>
+  <title>Project Leaf — Live2D</title>
   <style>
-    html, body {
-      margin: 0;
-      width: 100%;
-      height: 100%;
-      background: transparent;
-      overflow: hidden;
+    html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+    #stage { width: 100%; height: 100%; position: relative; }
+    .slot-name {
+      position: absolute; bottom: 8px; left: 10px;
+      font: 500 13px "Microsoft YaHei UI", "Segoe UI", sans-serif;
+      color: #2B2A26; opacity: .78; letter-spacing: 1px;
+      padding-bottom: 2px; border-bottom: 1px solid transparent;
+      pointer-events: none; white-space: nowrap;
     }
-    #stage {
-      width: 100%;
-      height: 100%;
-      position: relative;
+    .slot-name.speaking { border-bottom-color: #5F7355; opacity: 1; }
+    .slot-status {
+      position: absolute; top: 12px; right: 14px;
+      font: 13px "Songti SC", "Noto Serif SC", "SimSun", serif;
+      color: #2B2A26; opacity: .78; letter-spacing: 2px;
+      pointer-events: none; white-space: nowrap;
     }
-
-    /* ── status indicator ── */
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50%      { opacity: 0.35; }
-    }
-    #status-indicator {
-      position: absolute;
-      top: 12px;
-      right: 16px;
-      display: none;
-      align-items: center;
-      gap: 6px;
-      z-index: 10;
-      pointer-events: none;
-      font-size: 12px;
-      color: rgba(255,255,255,0.72);
-    }
-    #status-indicator.visible { display: flex; }
-    #status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: rgba(255,255,255,0.25);
-      display: inline-block;
-    }
-    #status-label { white-space: nowrap; }
+    .slot-status.warn { color: #A0662F; opacity: 1; }
+    .slot-status .dot { animation: blip 1.4s infinite; }
+    .slot-status .dot:nth-child(2) { animation-delay: .2s; }
+    .slot-status .dot:nth-child(3) { animation-delay: .4s; }
+    @keyframes blip { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
   </style>
 </head>
 <body>
   <div id="stage"></div>
 
-  <!-- status indicator -->
-  <div id="status-indicator">
-    <span id="status-dot"></span>
-    <span id="status-label"></span>
-  </div>
-
   <script src="./libs/pixi.min.js"></script>
+  <!-- libs/live2d.min.js is the pixi-live2d-display index bundle -->
+  <script src="./libs/live2d.min.js"></script>
+  <!-- libs/live2d.runtime.min.js is the Cubism 2 core (live2d.min.js upstream) -->
   <script src="./libs/live2d.runtime.min.js"></script>
   <script src="./libs/cubism2.min.js"></script>
+  <script src="./libs/live2dcubismcore.min.js"></script>
+  <script src="./libs/cubism4.min.js"></script>
   <script>
-    // ── status ──
-    var STATUS_STYLES = {
-      idle:      { color: 'rgba(255,255,255,0.25)', text: '',        anim: '' },
-      listening: { color: '#4fc3f7', text: '聆听中', anim: 'pulse 1.4s ease-in-out infinite' },
-      recording: { color: '#ef5350', text: '录音中', anim: 'pulse 0.7s ease-in-out infinite' },
-      thinking:  { color: '#ffb74d', text: '思考中', anim: 'pulse 1.0s ease-in-out infinite' },
-      speaking:  { color: '#66bb6a', text: '播报中', anim: 'pulse 1.2s ease-in-out infinite' },
-    };
+    (function () {
+      var CHARS = {};
+      var ORDER = [];
+      var app = null;
+      var tickStarted = false;
 
-    window.setLive2DStatus = function(status) {
-      var indicator = document.getElementById('status-indicator');
-      var dot = document.getElementById('status-dot');
-      var label = document.getElementById('status-label');
-      var s = STATUS_STYLES[status] || STATUS_STYLES.idle;
-      dot.style.background = s.color;
-      dot.style.animation = s.anim;
-      label.textContent = s.text;
-      if (s.text) {
-        indicator.classList.add('visible');
-      } else {
-        indicator.classList.remove('visible');
+      function ensureApp() {
+        if (app) return app;
+        var stage = document.getElementById("stage");
+        app = new PIXI.Application({ resizeTo: stage, transparent: true, antialias: true });
+        stage.prepend(app.view);
+        window.addEventListener("resize", function () { setTimeout(layout, 60); });
+        return app;
       }
-    };
 
-    // ── model loading ──
-    (async () => {
-      var params = new URLSearchParams(location.search);
-      var model = params.get("model") || "";
-      if (!model) return;
-      if (!window.PIXI || !PIXI.live2d || !PIXI.live2d.Live2DModel) return;
-
-      var app = new PIXI.Application({
-        resizeTo: document.getElementById("stage"),
-        transparent: true,
-        antialias: true,
-      });
-      document.getElementById("stage").prepend(app.view);
-
-      try {
-        var live2d = await PIXI.live2d.Live2DModel.from(model);
-        app.stage.addChild(live2d);
-        live2d.anchor.set(0.5, 0.5);
-        var fitScale = Math.min(app.renderer.width / live2d.width, app.renderer.height / live2d.height) * 1.25;
-        live2d.scale.set(fitScale);
-        live2d.x = app.renderer.width * 0.5;
-        live2d.y = app.renderer.height * 0.50;
-      } catch (e) {
-        console.error(e);
+      function layout() {
+        if (!app) return;
+        var w = app.renderer.width, h = app.renderer.height;
+        var n = Math.max(1, ORDER.length);
+        var slotW = w / n;
+        ORDER.forEach(function (id, i) {
+          var c = CHARS[id];
+          if (!c) return;
+          var left = slotW * i;
+          if (c.ui && c.ui.name) {
+            c.ui.name.style.left = (left + 10) + "px";
+          }
+          if (c.ui && c.ui.status) {
+            c.ui.status.style.right = (w - (left + slotW) + 14) + "px";
+          }
+          var model = c.model;
+          if (!model) return;
+          var fit = Math.min((slotW * 0.94) / model.width, (h * 0.94) / model.height) * 1.04;
+          model.scale.set(fit);
+          model.x = left + slotW / 2;
+          model.y = h * 0.52;
+        });
       }
+
+      function setCoreParam(c, ids, value) {
+        if (!c || !c.model || !c.model.internalModel) return;
+        var cm = c.model.internalModel.coreModel;
+        if (!cm) return;
+        for (var i = 0; i < ids.length; i++) {
+          try { cm.setParamFloat(ids[i], value); return; } catch (e) {}
+          try { cm.setParameterValueById(ids[i], value); return; } catch (e) {}
+        }
+      }
+
+      function renderStatus(c) {
+        if (!c || !c.ui || !c.ui.status) return;
+        var el = c.ui.status;
+        el.className = "slot-status";
+        if (c.status === "thinking") {
+          el.innerHTML = '<span class="dot">·</span><span class="dot">·</span><span class="dot">·</span>';
+        } else if (c.status === "working") {
+          el.textContent = "工作中…";
+        } else if (c.status === "approval") {
+          el.textContent = "需要确认";
+          el.className = "slot-status warn";
+        } else {
+          el.textContent = "";
+        }
+        if (c.ui.name) {
+          c.ui.name.className = c.status === "speaking" ? "slot-name speaking" : "slot-name";
+        }
+      }
+
+      function charId(arg) {
+        if (arg && CHARS[arg]) return arg;
+        return ORDER.length ? ORDER[0] : null;
+      }
+
+      function tickLip() {
+        var now = performance.now();
+        ORDER.forEach(function (id) {
+          var c = CHARS[id];
+          if (!c || !c.model || !c.lip) return;
+          var frameMs = c.lip.frameMs || 33;
+          var idx = Math.floor((now - c.lip.start) / frameMs);
+          var v = 0;
+          if (idx < c.lip.values.length) {
+            v = Number(c.lip.values[idx]) || 0;
+          } else {
+            c.lip = null;
+          }
+          setCoreParam(c, ["PARAM_MOUTH_OPEN_Y", "ParamMouthOpenY"], v);
+        });
+        requestAnimationFrame(tickLip);
+      }
+
+      window.__LEAF_CHARS__ = [];
+
+      window.initChars = async function (chars) {
+        window.__LEAF_CHARS__ = chars || [];
+        ensureApp();
+        ORDER.forEach(function (id) {
+          var c = CHARS[id];
+          if (c && c.model) {
+            try { app.stage.removeChild(c.model); } catch (e) {}
+            try { c.model.destroy(); } catch (e) {}
+          }
+          if (c && c.ui) {
+            if (c.ui.name) c.ui.name.remove();
+            if (c.ui.status) c.ui.status.remove();
+          }
+        });
+        CHARS = {};
+        ORDER = [];
+        var list = chars || [];
+        var n = Math.max(1, list.length);
+        for (var i = 0; i < list.length; i++) {
+          var cfg = list[i] || {};
+          var id = String(cfg.id || ("char" + i));
+          var model = null;
+          try {
+            if (window.PIXI && PIXI.live2d && PIXI.live2d.Live2DModel) {
+              model = await PIXI.live2d.Live2DModel.from(cfg.modelUrl, {
+                idleMotionGroup: cfg.idleMotion || undefined,
+                autoInteract: false
+              });
+              app.stage.addChild(model);
+              model.anchor.set(0.5, 0.5);
+            }
+          } catch (e) { console.error("load model failed", id, e); }
+
+          var slotW = app.renderer.width / n;
+          var nameEl = document.createElement("div");
+          nameEl.className = "slot-name";
+          if (cfg.accentColor) nameEl.style.borderBottomColor = "transparent";
+          nameEl.textContent = cfg.name || "";
+          nameEl.style.left = (slotW * i + 10) + "px";
+          document.getElementById("stage").appendChild(nameEl);
+
+          var stEl = document.createElement("div");
+          stEl.className = "slot-status";
+          stEl.style.right = (app.renderer.width - (slotW * (i + 1)) + 14) + "px";
+          document.getElementById("stage").appendChild(stEl);
+
+          CHARS[id] = { id: id, meta: cfg, model: model, status: "idle", lip: null, ui: { name: nameEl, status: stEl } };
+          ORDER.push(id);
+        }
+        layout();
+        if (!tickStarted) { tickStarted = true; requestAnimationFrame(tickLip); }
+      };
+
+      window.setLive2DStatus = function (arg1, arg2) {
+        var id, status;
+        if (arguments.length >= 2) { id = arg1; status = arg2; }
+        else { id = ORDER[0]; status = arg1; }
+        var c = CHARS[id];
+        if (!c) return;
+        c.status = status || "idle";
+        if (c.status === "thinking" && c.meta && c.meta.motions && c.meta.motions.thinking && c.model) {
+          try { c.model.motion(c.meta.motions.thinking); } catch (e) {}
+        }
+        renderStatus(c);
+      };
+
+      window.setLive2DEmotion = function (id, emotion, voice) {
+        var c = CHARS[id] || CHARS[ORDER[0]];
+        if (!c || !c.meta) return;
+        var exps = c.meta.expressions || {};
+        var name = null;
+        if (voice && exps[voice] && typeof exps[voice] === "object") {
+          name = exps[voice][emotion];
+        }
+        if (!name && typeof exps[emotion] === "string") name = exps[emotion];
+        if (name && c.model) { try { c.model.expression(name); } catch (e) {} }
+        var motions = c.meta.motions || {};
+        var mname = (voice && motions[voice] && motions[voice][emotion]) || motions[emotion];
+        if (mname && c.model) { try { c.model.motion(mname); } catch (e) {} }
+      };
+
+      window.setLive2DMotion = function (id, group) {
+        var c = CHARS[id] || CHARS[ORDER[0]];
+        if (!c || !c.model || !group) return;
+        try { c.model.motion(group); } catch (e) {}
+      };
+
+      window.setLive2DLipEnvelope = function (id, values, frameMs) {
+        var c = CHARS[id] || CHARS[ORDER[0]];
+        if (!c) return;
+        if (!values || !values.length) { c.lip = null; return; }
+        c.lip = { values: values, frameMs: frameMs || 33, start: performance.now() };
+      };
+
+      window.setLive2DGaze = function (id, nx, ny) {
+        var c = CHARS[id] || CHARS[ORDER[0]];
+        if (!c) return;
+        var x = Math.max(-1, Math.min(1, Number(nx) || 0)) * 30;
+        var y = Math.max(-1, Math.min(1, Number(ny) || 0)) * 30;
+        setCoreParam(c, ["PARAM_ANGLE_X", "ParamAngleX"], x);
+        setCoreParam(c, ["PARAM_ANGLE_Y", "ParamAngleY"], y);
+      };
+
+      window.focusChar = function (id) {
+        var c = CHARS[id];
+        if (!c) return;
+        ORDER.forEach(function (oid) {
+          var oc = CHARS[oid];
+          if (oc && oc.model) {
+            try { oc.model.alpha = oid === id ? 1.0 : 0.82; } catch (e) {}
+          }
+        });
+      };
+
+      // ── bootstrap ──
+      (function boot() {
+        var params = new URLSearchParams(location.search);
+        var cfg = params.get("config");
+        if (cfg) {
+          try { window.initChars(JSON.parse(cfg)); } catch (e) { console.error(e); }
+          return;
+        }
+        var model = params.get("model");
+        if (model) {
+          window.initChars([{ id: "main", name: "", modelUrl: model, idleMotion: null, expressions: {}, motions: {} }]);
+        }
+      })();
     })();
   </script>
 </body>

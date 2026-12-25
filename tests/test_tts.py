@@ -169,6 +169,23 @@ class TTSManagerTests(unittest.TestCase):
         self.assertEqual(sp._prompt_text, "hello")
         self.assertIsNone(m.speaker_for({"id": "sakiko", "gpt_sovits": None}))
 
+    def test_speaker_for_switches_weights_between_voices(self):
+        m = TTSManager(_settings(), port_checker=lambda h, p: True)
+        mutsumi = {
+            "id": "mutsumi",
+            "gpt_sovits": {"gpt_model_path": "a.pth", "sovits_model_path": "a.ckpt", "ref_wav": "a.wav"},
+        }
+        mortis = {
+            "id": "mortis",
+            "gpt_sovits": {"gpt_model_path": "b.pth", "sovits_model_path": "b.ckpt", "ref_wav": "b.wav"},
+        }
+        with mock.patch("requests.post", return_value=FakeResp()) as post:
+            m.speaker_for(mutsumi)
+            m.speaker_for(mortis)
+            m.speaker_for(mortis)
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_args_list[1].kwargs["json"]["gpt_model_path"], "b.pth")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,9 @@
   <title>Project Leaf — Live2D</title>
   <style>
     html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
-    #stage { width: 100%; height: 100%; position: relative; }
+    #stage { width: 100%; height: 100%; position: relative; pointer-events: none; }
+    #stage > canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
+    .slot { position: absolute; top: 0; left: 0; overflow: hidden; --accent: #5F7355; }
     .slot-name {
       position: absolute; bottom: 8px; left: 10px;
       font: 500 13px "Microsoft YaHei UI", "Segoe UI", sans-serif;
@@ -26,6 +28,54 @@
     .slot-status .dot:nth-child(2) { animation-delay: .2s; }
     .slot-status .dot:nth-child(3) { animation-delay: .4s; }
     @keyframes blip { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+    /* hit box over the Live2D character (transparent, receives pointer events) */
+    .char {
+      position: absolute; left: 25%; top: 20%; width: 50%; height: 80%;
+      pointer-events: auto; cursor: grab; touch-action: none;
+      background: transparent;
+    }
+    .char.dragging { cursor: grabbing; }
+
+    /* ── 对话气泡 ─────────────────────────────── */
+    .bubble {
+      position: absolute; left: 50%; z-index: 7; bottom: 388px; max-height: 112px;
+      box-sizing: border-box;
+      transform: translateX(-50%) translateY(4px);
+      display: flex; flex-direction: column; text-align: left;
+      width: max-content; max-width: min(240px, calc(100% - 16px));
+      padding: 8px 12px 9px;
+      background: #FBF9F2; border: 1px solid #DAD3C2; border-radius: 10px;
+      box-shadow: 0 6px 18px rgba(50,44,30,.14);
+      color: #2B2A26;
+      opacity: 0; visibility: hidden; pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease, visibility .18s;
+    }
+    .bubble.show { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+    .bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 11px; height: 11px; background: #FBF9F2; border-right: 1px solid #DAD3C2; border-bottom: 1px solid #DAD3C2; transform: translateX(-50%) rotate(45deg); }
+    .bubble-name { flex: none; font: 500 11px "Microsoft YaHei UI", sans-serif; letter-spacing: .5px; color: var(--accent); margin-bottom: 3px; }
+    .bubble-text { min-height: 0; overflow-y: auto; font: 14px/1.55 "Songti SC", "Noto Serif SC", "SimSun", serif; white-space: pre-wrap; scrollbar-width: thin; scrollbar-color: #cfc8b6 transparent; user-select: text; }
+
+    /* ── 悬停胶囊 ─────────────────────────────── */
+    .pill {
+      position: absolute; z-index: 8; display: flex; flex-direction: column; gap: 4px; padding: 5px;
+      background: rgba(251,249,242,.92); border: 1px solid #DAD3C2; border-radius: 22px;
+      box-shadow: 0 4px 14px rgba(50,44,30,.16);
+      opacity: 0; pointer-events: none;
+      transform: translateY(-50%) translateX(-6px);
+      transition: opacity .16s ease-out, transform .16s ease-out;
+    }
+    .pill.show { opacity: 1; pointer-events: auto; transform: translateY(-50%) translateX(0); }
+    .pill.left { transform: translateY(-50%) translateX(6px); }
+    .pill.left.show { transform: translateY(-50%) translateX(0); }
+    .pill button {
+      position: relative; width: 32px; height: 32px; border-radius: 50%; border: none; padding: 0;
+      display: grid; place-items: center; background: transparent; color: #5b584e; cursor: pointer;
+      transition: background .12s ease, color .12s ease;
+    }
+    .pill button:hover, .pill button.active { background: #EDE7D7; color: var(--accent); }
+    .pill button:disabled { opacity: .35; cursor: default; background: transparent; color: #5b584e; }
+    .pill button svg { width: 16px; height: 16px; display: block; }
   </style>
 </head>
 <body>
@@ -38,6 +88,7 @@
   <!-- All-in-one bundle: pixi-live2d-display index.min.js (supports Cubism 2 & 3/4).
        Do NOT also load the standalone cubism2.min.js / cubism4.min.js bundles. -->
   <script src="./libs/live2d.min.js"></script>
+  <script src="./libs/qwebchannel.js"></script>
   <script>
     (function () {
       var CHARS = {};
@@ -45,11 +96,63 @@
       var app = null;
       var tickStarted = false;
 
+      // ── interaction constants (validated in docs/mockups/pet-interaction-mockup.html) ──
+      var DRAG_THRESHOLD = 5;
+      var HOVER_SHOW_MS = 140;
+      var HOVER_HIDE_MS = 350;
+      var TYPE_MS = 30;
+      var TYPE_SKIP_LEN = 160;
+      var LINGER_MIN = 8000;
+      var LINGER_MAX = 30000;
+
+      var ICON = {
+        text: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3.2h10a1.4 1.4 0 0 1 1.4 1.4v5.2A1.4 1.4 0 0 1 13 11.2H8.2l-3 2.2v-2.2H3a1.4 1.4 0 0 1-1.4-1.4V4.6A1.4 1.4 0 0 1 3 3.2Z"/><path d="M4.8 6.4h6.4M4.8 8.6h4"/></svg>',
+        agent: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l1.5 4.2 4.2 1.5-4.2 1.5L8 13.2 6.5 9 2.3 7.5 6.5 6z"/><path d="M12.6 11.4l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z"/></svg>',
+        chat: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 3.6h6.6a1.4 1.4 0 0 1 1.4 1.4v2.6a1.4 1.4 0 0 1-1.4 1.4H5.6L3.6 10.8V9H2.6a1.4 1.4 0 0 1-1.4-1.4V5a1.4 1.4 0 0 1 1.4-1.4Z"/><path d="M10.6 6.2h2.4a1.4 1.4 0 0 1 1.4 1.4v2.2a1.4 1.4 0 0 1-1.4 1.4h-.5v1.6l-1.9-1.6h-1.4"/></svg>',
+        stop: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.6"/></svg>',
+        more: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.4" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12.6" cy="8" r="1.15"/></svg>'
+      };
+
+      // ── state ──
+      var bridge = null;       // QWebChannel "leaf" object
+      var chatting = false;
+      var PENDING = {};        // id -> {status, emotion, voice, text, cleared} for setters that arrive before initChars
+      var RT = {};             // id -> bubble runtime {text, typing, hovered, typeTimer, lingerTimer, lingerLeft}
+      var drag = null;
+      var hoverChar = null, hoverPill = null, pillShown = null;
+      var pillShowTimer = 0, pillHideTimer = 0;
+      var hitReportTimer = 0;
+
+      // ── bridge ──────────────────────────────────────────────
+      function callBridge(name, args) {
+        if (!bridge) return;
+        try {
+          if (typeof bridge[name] === "function") bridge[name].apply(bridge, args || []);
+        } catch (e) {}
+      }
+
+      function connectBridge() {
+        if (bridge) return;
+        if (typeof QWebChannel === "undefined" || typeof qt === "undefined" || !qt.webChannelTransport) return;
+        try {
+          new QWebChannel(qt.webChannelTransport, function (channel) {
+            bridge = channel.objects.leaf;
+            reportHits();
+          });
+        } catch (e) {}
+      }
+      window.addEventListener("load", connectBridge);
+
+      // ── app / layout ────────────────────────────────────────
       function ensureApp() {
         if (app) return app;
         var stage = document.getElementById("stage");
         app = new PIXI.Application({ resizeTo: stage, transparent: true, antialias: true });
         stage.prepend(app.view);
+        app.view.style.position = "absolute";
+        app.view.style.left = "0";
+        app.view.style.top = "0";
+        app.view.style.pointerEvents = "none";
         window.addEventListener("resize", function () { setTimeout(layout, 60); });
         return app;
       }
@@ -63,19 +166,53 @@
           var c = CHARS[id];
           if (!c) return;
           var left = slotW * i;
-          if (c.ui && c.ui.name) {
-            c.ui.name.style.left = (left + 10) + "px";
-          }
-          if (c.ui && c.ui.status) {
-            c.ui.status.style.right = (w - (left + slotW) + 14) + "px";
-          }
+          var ui = c.ui;
+          ui.slot.style.left = left + "px";
+          ui.slot.style.top = "0px";
+          ui.slot.style.width = slotW + "px";
+          ui.slot.style.height = h + "px";
+
           var model = c.model;
-          if (!model) return;
-          var fit = Math.min((slotW * 0.94) / model.width, (h * 0.94) / model.height) * 1.04;
-          model.scale.set(fit);
-          model.x = left + slotW / 2;
-          model.y = h * 0.52;
+          var box = null;
+          if (model) {
+            // model height = 80% of the window (bounded by slot width), bottom-anchored
+            var fit = Math.min((slotW * 0.94) / model.width, (h * 0.80) / model.height);
+            model.scale.set(fit);
+            model.x = left + slotW / 2;
+            model.y = h - (model.height * fit) / 2;
+            try {
+              var b = model.getBounds();
+              if (b && b.width > 0 && b.height > 0) {
+                box = { x: b.x, y: b.y, w: b.width, h: b.height };
+              }
+            } catch (e) { box = null; }
+          }
+          if (!box) {
+            // fallback: 70% of slot width, bottom-aligned
+            var fw = slotW * 0.70;
+            box = { x: left + (slotW - fw) / 2, y: h - h * 0.80, w: fw, h: h * 0.80 };
+          }
+          // clamp into the slot
+          var x0 = Math.max(left, Math.min(left + slotW, box.x));
+          var y0 = Math.max(0, Math.min(h, box.y));
+          var x1 = Math.max(x0, Math.min(left + slotW, box.x + box.w));
+          var y1 = Math.max(y0, Math.min(h, box.y + box.h));
+          // hit box = model bounds + 6px, clamped inside the slot
+          var cx = Math.max(0, x0 - left - 6);
+          var cy = Math.max(0, y0 - 6);
+          var cw = Math.min(slotW - cx, (x1 - x0) + 12);
+          var ch = Math.min(h - cy, (y1 - y0) + 12);
+          ui.charEl.style.left = cx + "px";
+          ui.charEl.style.top = cy + "px";
+          ui.charEl.style.width = Math.max(1, cw) + "px";
+          ui.charEl.style.height = Math.max(1, ch) + "px";
+
+          // bubble sits above the visible model top, overlapping it by ~12px
+          var topY = Math.max(0, Math.min(h, box.y));
+          ui.bubble.style.bottom = Math.round(h - topY - 12) + "px";
+          ui.bubble.style.maxHeight = Math.round(Math.max(72, Math.min(160, topY + 12))) + "px";
         });
+        reportHits();
       }
 
       function setCoreParam(c, ids, value) {
@@ -112,6 +249,322 @@
         return ORDER.length ? ORDER[0] : null;
       }
 
+      // ── bubble ──────────────────────────────────────────────
+      function stopBubbleTimers(id) {
+        var rt = RT[id];
+        if (!rt) return;
+        clearInterval(rt.typeTimer); rt.typeTimer = 0;
+        clearInterval(rt.lingerTimer); rt.lingerTimer = 0;
+      }
+
+      function startSpeak(id, text) {
+        var c = CHARS[id];
+        if (!c) return;
+        var ui = c.ui;
+        stopBubbleTimers(id);
+        var rt = { text: text, typing: true, hovered: false, typeTimer: 0, lingerTimer: 0, lingerLeft: 0 };
+        RT[id] = rt;
+        ui.bubbleName.textContent = (c.meta && c.meta.name) || "";
+        ui.bubbleText.textContent = "";
+        ui.bubbleText.scrollTop = 0;
+        ui.bubble.classList.add("show");
+        reportHits();
+        if (!text) { rt.typing = false; return; }
+        if (text.length > TYPE_SKIP_LEN) {
+          ui.bubbleText.textContent = text;
+          finishTyping(id);
+          return;
+        }
+        var n = 0;
+        rt.typeTimer = setInterval(function () {
+          if (RT[id] !== rt) { clearInterval(rt.typeTimer); return; }   // replaced / cleared meanwhile
+          n += 1;
+          ui.bubbleText.textContent = text.slice(0, n);
+          if (n >= text.length) {
+            clearInterval(rt.typeTimer); rt.typeTimer = 0;
+            finishTyping(id);
+          }
+        }, TYPE_MS);
+      }
+
+      function finishTyping(id) {
+        var c = CHARS[id];
+        if (!c) return;
+        var rt = RT[id];
+        if (!rt) return;
+        clearInterval(rt.typeTimer); rt.typeTimer = 0;
+        rt.typing = false;
+        c.ui.bubbleText.textContent = rt.text;   // interrupted mid-typing still shows the full line
+        if (c.status !== "speaking") startLinger(id);
+      }
+
+      function startLinger(id) {
+        var c = CHARS[id];
+        if (!c) return;
+        var rt = RT[id];
+        if (!rt) return;
+        clearInterval(rt.lingerTimer); rt.lingerTimer = 0;
+        if (!c.ui.bubble.classList.contains("show")) return;
+        rt.lingerLeft = Math.max(LINGER_MIN, Math.min(LINGER_MAX, rt.text.length * 150));
+        rt.lingerTimer = setInterval(function () {
+          if (RT[id] !== rt) { clearInterval(rt.lingerTimer); return; }
+          if (rt.hovered || (drag && drag.moved)) return;   // hovering the bubble / dragging pauses the countdown
+          rt.lingerLeft -= 100;
+          if (rt.lingerLeft <= 0) { hideBubble(id); }
+        }, 100);
+      }
+
+      function hideBubble(id) {
+        var c = CHARS[id];
+        if (!c) return;
+        var rt = RT[id];
+        if (rt) { stopBubbleTimers(id); rt.text = ""; rt.hovered = false; }
+        RT[id] = null;
+        c.ui.bubble.classList.remove("show");
+        reportHits();
+      }
+
+      window.setLive2DBubble = function (id, text) {
+        id = String(id);
+        text = String(text == null ? "" : text);
+        if (!CHARS[id]) {
+          PENDING[id] = PENDING[id] || {};
+          PENDING[id].text = text;
+          PENDING[id].cleared = false;
+          return;
+        }
+        startSpeak(id, text);
+      };
+
+      window.clearLive2DBubble = function (id) {
+        id = String(id);
+        if (PENDING[id]) { PENDING[id].text = ""; PENDING[id].cleared = true; }
+        if (!CHARS[id]) return;
+        hideBubble(id);
+      };
+
+      // ── pill (hover toolbar beside the character) ───────────
+      function makePillButton(id, act, iconKey, label, role) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pill-btn";
+        btn.dataset.act = act;
+        btn.innerHTML = ICON[iconKey];
+        btn.title = label;
+        if (role) btn.dataset.role = role;
+        btn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          onPillClick(id, btn);
+        });
+        return btn;
+      }
+
+      function buildPill(id) {
+        var c = CHARS[id];
+        if (!c) return;
+        var pill = c.ui.pill;
+        pill.innerHTML = "";
+        pill.appendChild(makePillButton(id, "text_input", "text", "打字"));
+        pill.appendChild(makePillButton(id, "agent", "agent", "帮忙"));
+        pill.appendChild(makePillButton(id, "group_chat", "chat", "她们聊聊", "chat"));
+        pill.appendChild(makePillButton(id, "menu", "more", "更多"));
+        pill.addEventListener("pointerenter", function () { hoverPill = id; });
+        pill.addEventListener("pointerleave", function () {
+          if (hoverPill === id) hoverPill = null;
+          scheduleHidePill();
+        });
+        updateChatButton(id);
+      }
+
+      function updateChatButton(id) {
+        var c = CHARS[id];
+        if (!c) return;
+        var btn = c.ui.pill.querySelector('[data-role="chat"]');
+        if (!btn) return;
+        btn.dataset.act = chatting ? "stop_chat" : "group_chat";
+        btn.innerHTML = chatting ? ICON.stop : ICON.chat;
+        btn.title = chatting ? "停止闲聊" : "她们聊聊";
+        btn.disabled = !chatting && ORDER.length < 2;
+        btn.classList.toggle("active", chatting);
+      }
+
+      function onPillClick(id, btn) {
+        if (btn.disabled) return;
+        var act = btn.dataset.act;
+        hidePillNow();
+        if (act === "menu") { callBridge("menu", [id]); return; }
+        callBridge("action", [id, act]);
+      }
+
+      function placePill(id) {
+        var c = CHARS[id];
+        if (!c) return;
+        var sr = c.ui.slot.getBoundingClientRect();
+        var cr = c.ui.charEl.getBoundingClientRect();
+        if (!sr.width) return;
+        var pillW = c.ui.pill.getBoundingClientRect().width || 42;
+        var rightX = (cr.right - sr.left) + 6 + 4;
+        var left = rightX;
+        var side = "right";
+        if (rightX + pillW > sr.width - 2) {
+          left = (cr.left - sr.left) - 6 - 4 - pillW;
+          side = "left";
+        }
+        c.ui.pill.classList.toggle("left", side === "left");
+        c.ui.pill.style.left = Math.round(Math.max(0, left)) + "px";
+        c.ui.pill.style.top = Math.round((cr.top - sr.top) + cr.height * 0.42) + "px";
+      }
+
+      function showPill(id) {
+        if (drag && drag.moved) return;
+        if (!CHARS[id]) return;
+        if (pillShown && pillShown !== id) hidePillNow();
+        placePill(id);
+        CHARS[id].ui.pill.classList.add("show");
+        pillShown = id;
+        reportHits();
+      }
+
+      function hidePillNow() {
+        clearTimeout(pillShowTimer);
+        if (pillShown && CHARS[pillShown]) CHARS[pillShown].ui.pill.classList.remove("show");
+        pillShown = null;
+        reportHits();
+      }
+
+      function scheduleHidePill() {
+        clearTimeout(pillHideTimer);
+        pillHideTimer = setTimeout(function () {
+          if (!hoverPill && !hoverChar) hidePillNow();
+        }, HOVER_HIDE_MS);
+      }
+
+      function onCharEnter(id) {
+        if (drag && drag.moved) return;
+        hoverChar = id;
+        clearTimeout(pillShowTimer);
+        clearTimeout(pillHideTimer);
+        if (pillShown === id) return;
+        pillShowTimer = setTimeout(function () { showPill(id); }, HOVER_SHOW_MS);
+      }
+
+      function onCharLeave(id) {
+        if (hoverChar === id) hoverChar = null;
+        clearTimeout(pillShowTimer);
+        scheduleHidePill();
+      }
+
+      // ── pointer: drag body / click / context menu / wheel zoom ──
+      function onCharPointerDown(id, ev) {
+        if (ev.button !== 0) return;
+        if (!CHARS[id]) return;
+        hidePillNow();
+        drag = {
+          id: id, pointerId: ev.pointerId,
+          startX: ev.clientX, startY: ev.clientY,
+          lastScreenX: ev.screenX, lastScreenY: ev.screenY,
+          moved: false, el: CHARS[id].ui.charEl
+        };
+        try { drag.el.setPointerCapture(ev.pointerId); } catch (err) {}
+        ev.preventDefault();
+      }
+
+      function onCharPointerMove(id, ev) {
+        if (!drag || drag.id !== id || ev.pointerId !== drag.pointerId) return;
+        if (!drag.moved) {
+          if (Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) <= DRAG_THRESHOLD) return;
+          drag.moved = true;
+          hoverChar = null; hoverPill = null;
+          hidePillNow();
+          try { drag.el.classList.add("dragging"); } catch (err) {}
+          callBridge("dragStart", [id]);
+        }
+        // CSS px == Qt logical px, so no devicePixelRatio scaling here.
+        var dx = ev.movementX || (ev.screenX - drag.lastScreenX);
+        var dy = ev.movementY || (ev.screenY - drag.lastScreenY);
+        drag.lastScreenX = ev.screenX;
+        drag.lastScreenY = ev.screenY;
+        if (dx || dy) callBridge("dragBy", [dx, dy]);
+        ev.preventDefault();
+      }
+
+      function onCharPointerUp(id, ev, cancelled) {
+        if (!drag || drag.id !== id || ev.pointerId !== drag.pointerId) return;
+        var d = drag;
+        drag = null;
+        try { d.el.releasePointerCapture(ev.pointerId); } catch (err) {}
+        try { d.el.classList.remove("dragging"); } catch (err) {}
+        if (!d.moved) {
+          hoverChar = id;
+          if (!cancelled) callBridge("charClick", [id]);
+          return;
+        }
+        hoverChar = null; hoverPill = null;
+        hidePillNow();
+        if (!cancelled) callBridge("dragEnd", []);
+      }
+
+      function onCharContextMenu(id, ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        callBridge("menu", [id]);
+      }
+
+      function onCharWheel(id, ev) {
+        ev.preventDefault();
+        callBridge("zoom", [id, ev.deltaY < 0 ? 1 : -1]);
+      }
+
+      window.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+
+      // ── hit rects for window click-through ──────────────────
+      function reportHits() {
+        if (hitReportTimer) return;
+        hitReportTimer = setTimeout(function () {
+          hitReportTimer = 0;
+          var stage = document.getElementById("stage");
+          if (!stage) return;
+          var base = stage.getBoundingClientRect();
+          var rects = [];
+          function add(el) {
+            if (!el) return;
+            var r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return;
+            rects.push([
+              Math.round((r.left - base.left) * 10) / 10,
+              Math.round((r.top - base.top) * 10) / 10,
+              Math.round(r.width * 10) / 10,
+              Math.round(r.height * 10) / 10
+            ]);
+          }
+          ORDER.forEach(function (id) {
+            var c = CHARS[id];
+            if (!c) return;
+            add(c.ui.charEl);
+            if (c.ui.bubble.classList.contains("show")) add(c.ui.bubble);
+            if (c.ui.pill.classList.contains("show")) add(c.ui.pill);
+          });
+          callBridge("setHitRects", [JSON.stringify(rects)]);
+        }, 40);
+      }
+
+      function bindCharEvents(id) {
+        var c = CHARS[id];
+        if (!c) return;
+        var ui = c.ui;
+        ui.charEl.addEventListener("pointerdown", function (ev) { onCharPointerDown(id, ev); });
+        ui.charEl.addEventListener("pointermove", function (ev) { onCharPointerMove(id, ev); });
+        ui.charEl.addEventListener("pointerup", function (ev) { onCharPointerUp(id, ev, false); });
+        ui.charEl.addEventListener("pointercancel", function (ev) { onCharPointerUp(id, ev, true); });
+        ui.charEl.addEventListener("pointerenter", function () { onCharEnter(id); });
+        ui.charEl.addEventListener("pointerleave", function () { onCharLeave(id); });
+        ui.charEl.addEventListener("contextmenu", function (ev) { onCharContextMenu(id, ev); });
+        ui.charEl.addEventListener("wheel", function (ev) { onCharWheel(id, ev); }, { passive: false });
+        ui.bubble.addEventListener("pointerenter", function () { if (RT[id]) RT[id].hovered = true; });
+        ui.bubble.addEventListener("pointerleave", function () { if (RT[id]) RT[id].hovered = false; });
+        ui.bubble.addEventListener("contextmenu", function (ev) { onCharContextMenu(id, ev); });
+      }
+
       function tickLip() {
         var now = performance.now();
         ORDER.forEach(function (id) {
@@ -132,27 +585,77 @@
 
       window.__LEAF_CHARS__ = [];
 
+      function applyPending(id) {
+        var p = PENDING[id];
+        if (!p) return;
+        delete PENDING[id];
+        if (p.emotion) window.setLive2DEmotion(id, p.emotion, p.voice || "");
+        if (p.status) window.setLive2DStatus(id, p.status);
+        if (p.cleared) window.clearLive2DBubble(id);
+        else if (p.text) window.setLive2DBubble(id, p.text);
+      }
+
       window.initChars = async function (chars) {
         window.__LEAF_CHARS__ = chars || [];
         ensureApp();
+        connectBridge();
+        Object.keys(RT).forEach(function (id) { stopBubbleTimers(id); });
+        clearTimeout(pillShowTimer); clearTimeout(pillHideTimer);
+        pillShown = null; hoverChar = null; hoverPill = null; drag = null;
         ORDER.forEach(function (id) {
           var c = CHARS[id];
           if (c && c.model) {
             try { app.stage.removeChild(c.model); } catch (e) {}
             try { c.model.destroy(); } catch (e) {}
           }
-          if (c && c.ui) {
-            if (c.ui.name) c.ui.name.remove();
-            if (c.ui.status) c.ui.status.remove();
+          if (c && c.ui && c.ui.slot) {
+            try { c.ui.slot.remove(); } catch (e) {}
           }
         });
         CHARS = {};
         ORDER = [];
+        RT = {};
+        var stage = document.getElementById("stage");
         var list = chars || [];
-        var n = Math.max(1, list.length);
         for (var i = 0; i < list.length; i++) {
           var cfg = list[i] || {};
-          var id = String(cfg.id || ("char" + i));
+          var cid = String(cfg.id || ("char" + i));
+          var accent = cfg.accentColor || "#5F7355";
+
+          var slot = document.createElement("div");
+          slot.className = "slot";
+          slot.dataset.id = cid;
+          slot.style.setProperty("--accent", accent);
+          stage.appendChild(slot);
+
+          var bubble = document.createElement("div");
+          bubble.className = "bubble";
+          var bubbleName = document.createElement("div");
+          bubbleName.className = "bubble-name";
+          bubbleName.textContent = cfg.name || "";
+          var bubbleText = document.createElement("div");
+          bubbleText.className = "bubble-text";
+          bubble.appendChild(bubbleName);
+          bubble.appendChild(bubbleText);
+          slot.appendChild(bubble);
+
+          var pill = document.createElement("div");
+          pill.className = "pill";
+          slot.appendChild(pill);
+
+          var charEl = document.createElement("div");
+          charEl.className = "char";
+          slot.appendChild(charEl);
+
+          var nameEl = document.createElement("div");
+          nameEl.className = "slot-name";
+          nameEl.textContent = cfg.name || "";
+          slot.appendChild(nameEl);
+
+          var stEl = document.createElement("div");
+          stEl.className = "slot-status";
+          slot.appendChild(stEl);
+
           var model = null;
           try {
             if (window.PIXI && PIXI.live2d && PIXI.live2d.Live2DModel) {
@@ -163,25 +666,20 @@
               app.stage.addChild(model);
               model.anchor.set(0.5, 0.5);
             }
-          } catch (e) { console.error("load model failed", id, e); }
+          } catch (e) { console.error("load model failed", cid, e); }
 
-          var slotW = app.renderer.width / n;
-          var nameEl = document.createElement("div");
-          nameEl.className = "slot-name";
-          if (cfg.accentColor) nameEl.style.setProperty("--accent", cfg.accentColor);
-          nameEl.textContent = cfg.name || "";
-          nameEl.style.left = (slotW * i + 10) + "px";
-          document.getElementById("stage").appendChild(nameEl);
-
-          var stEl = document.createElement("div");
-          stEl.className = "slot-status";
-          stEl.style.right = (app.renderer.width - (slotW * (i + 1)) + 14) + "px";
-          document.getElementById("stage").appendChild(stEl);
-
-          CHARS[id] = { id: id, meta: cfg, model: model, status: "idle", lip: null, ui: { name: nameEl, status: stEl } };
-          ORDER.push(id);
+          CHARS[cid] = {
+            id: cid, meta: cfg, model: model, status: "idle", lip: null,
+            ui: { slot: slot, name: nameEl, status: stEl, bubble: bubble, bubbleName: bubbleName, bubbleText: bubbleText, charEl: charEl, pill: pill }
+          };
+          ORDER.push(cid);
+          buildPill(cid);
+          bindCharEvents(cid);
         }
         layout();
+        ORDER.forEach(applyPending);
+        ORDER.forEach(updateChatButton);
+        reportHits();
         if (!tickStarted) { tickStarted = true; requestAnimationFrame(tickLip); }
       };
 
@@ -189,18 +687,44 @@
         var id, status;
         if (arguments.length >= 2) { id = arg1; status = arg2; }
         else { id = ORDER[0]; status = arg1; }
+        id = String(id || "");
+        if (!CHARS[id]) {
+          PENDING[id] = PENDING[id] || {};
+          PENDING[id].status = status || "idle";
+          return;
+        }
         var c = CHARS[id];
-        if (!c) return;
+        var prev = c.status;
         c.status = status || "idle";
         if (c.status === "thinking" && c.meta && c.meta.motions && c.meta.motions.thinking && c.model) {
           try { c.model.motion(c.meta.motions.thinking); } catch (e) {}
         }
         renderStatus(c);
+        if (c.status === "speaking") {
+          // bubble stays while speaking: no linger countdown
+          if (RT[id]) { clearInterval(RT[id].lingerTimer); RT[id].lingerTimer = 0; }
+        } else if (prev === "speaking") {
+          var rt = RT[id];
+          if (rt && c.ui.bubble.classList.contains("show")) {
+            if (rt.typing) finishTyping(id);
+            else startLinger(id);
+          }
+        }
+        reportHits();
       };
 
       window.setLive2DEmotion = function (id, emotion, voice) {
-        var c = CHARS[id] || CHARS[ORDER[0]];
-        if (!c || !c.meta) return;
+        id = String(id || "");
+        var c = CHARS[id] || (arguments.length < 2 ? CHARS[ORDER[0]] : null);
+        if (!c) {
+          if (!CHARS[id]) {
+            PENDING[id] = PENDING[id] || {};
+            PENDING[id].emotion = emotion;
+            PENDING[id].voice = voice;
+          }
+          return;
+        }
+        if (!c.meta) return;
         var exps = c.meta.expressions || {};
         var name = null;
         if (voice && exps[voice] && typeof exps[voice] === "object") {
@@ -211,6 +735,11 @@
         var motions = c.meta.motions || {};
         var mname = (voice && motions[voice] && motions[voice][emotion]) || motions[emotion];
         if (mname && c.model) { try { c.model.motion(mname); } catch (e) {} }
+      };
+
+      window.setLive2DChatting = function (flag) {
+        chatting = !!flag;
+        ORDER.forEach(updateChatButton);
       };
 
       window.setLive2DMotion = function (id, group) {
@@ -248,6 +777,7 @@
 
       // ── bootstrap ──
       (function boot() {
+        connectBridge();
         var params = new URLSearchParams(location.search);
         var cfg = params.get("config");
         if (cfg) {

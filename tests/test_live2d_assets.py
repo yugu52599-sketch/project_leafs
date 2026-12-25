@@ -28,6 +28,7 @@ class Live2DAssetsTests(unittest.TestCase):
             "live2d.min.js",
             "live2d.runtime.min.js",
             "live2dcubismcore.min.js",
+            "qwebchannel.js",
         ):
             self.assertIn(f'./libs/{name}', HTML)
         # official docs: do not load the standalone cubism2/cubism4 bundles with index
@@ -55,6 +56,28 @@ class Live2DAssetsTests(unittest.TestCase):
     def test_html_multi_model_options(self):
         self.assertIn("idleMotionGroup", HTML)
         self.assertIn("autoInteract", HTML)
+
+    def test_html_script_order_with_qwebchannel(self):
+        self.assertLess(HTML.index('./libs/qwebchannel.js'), HTML.index('new QWebChannel'))
+        self.assertLess(HTML.index('./libs/live2d.min.js'), HTML.index('./libs/qwebchannel.js'))
+
+    def test_html_exposes_bubble_and_interaction_api(self):
+        for api in (
+            "setLive2DBubble",
+            "clearLive2DBubble",
+            "setLive2DChatting",
+            "dragStart",
+            "dragBy",
+            "dragEnd",
+            "charClick",
+            "setHitRects",
+            "zoom",
+            "QWebChannel",
+        ):
+            self.assertIn(api, HTML)
+        for cls in (".bubble", ".bubble-text", ".pill", "bubble-name"):
+            self.assertIn(cls, HTML)
+        self.assertIn("wheel", HTML)
 
 
 if __name__ == "__main__":

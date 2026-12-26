@@ -6,6 +6,7 @@ from pathlib import Path
 from src.launcher import (
     apply_voice_edits,
     collect_updates,
+    onscreen_cap_for,
     project_relative_path,
     save_voice_edits,
     tts_provider_summary,
@@ -27,6 +28,17 @@ class CollectUpdatesTests(unittest.TestCase):
 
     def test_new_key_included(self):
         self.assertEqual(collect_updates({}, {"NEW": "v"}, set()), {"NEW": "v"})
+
+
+class OnscreenCapTests(unittest.TestCase):
+    def test_cap_covers_all_selected_characters(self):
+        self.assertEqual(onscreen_cap_for(5, "3"), 5)
+        self.assertEqual(onscreen_cap_for(5, ""), 5)
+        self.assertEqual(onscreen_cap_for(2, "bad"), 3)
+
+    def test_existing_larger_cap_is_kept(self):
+        self.assertEqual(onscreen_cap_for(3, "5"), 5)
+        self.assertEqual(onscreen_cap_for(1, "4"), 4)
 
 
 class TtsProviderSummaryTests(unittest.TestCase):

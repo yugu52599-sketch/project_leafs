@@ -187,7 +187,14 @@ def main() -> None:
     if not packs:
         print("[角色] 没有可用的角色包（characters/<id>/character.json）。")
         return
-    packs = packs[: raw_settings.max_onscreen_characters]
+    cap = raw_settings.max_onscreen_characters
+    if len(packs) > cap:
+        dropped = "、".join(p.name for p in packs[cap:])
+        print(
+            f"[角色] 同屏上限为 {cap}，未显示：{dropped}"
+            "（可在启动器「角色」页或 .env 的 MAX_ONSCREEN_CHARACTERS 调大）"
+        )
+    packs = packs[:cap]
     packs_by_id = {p.id: p for p in packs}
     char_order = [p.id for p in packs]
     primary = packs[0]

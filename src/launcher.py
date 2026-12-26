@@ -68,6 +68,15 @@ def collect_updates(
     return updates
 
 
+def onscreen_cap_for(active_count: int, configured: str | int) -> int:
+    """同屏上限至少覆盖当前选中的角色数，避免启动时静默截掉后面的角色。"""
+    try:
+        cap = max(1, int(configured))
+    except (TypeError, ValueError):
+        cap = 3
+    return max(cap, max(1, int(active_count)))
+
+
 def _to_bool(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
@@ -386,6 +395,7 @@ class Launcher(QMainWindow):
         self._pages: dict[str, QWidget] = {}
         self._nav_buttons: dict[str, QPushButton] = {}
         self._active_ids: list[str] = self._load_active_ids()
+        self._cap_row: _FieldRow | None = None
         self._dirty_label = QLabel("配置已保存")
         self._dirty_label.setProperty("role", "muted")
         self._profile_combo = QComboBox()
@@ -725,6 +735,11 @@ class Launcher(QMainWindow):
         holder.setLayout(self._chars_list)
         layout.addWidget(holder)
         self._refresh_characters()
+        spec = next(s for s in SCHEMA if s.key == "MAX_ONSCREEN_CHARACTERS")
+        self._cap_row = _FieldRow(spec, self._env.get(spec.key, spec.default))
+        self._rows[spec.key] = self._cap_row
+        layout.addSpacing(8)
+        layout.addWidget(_build_form({spec.key: self._cap_row}, scroll=False))
         layout.addStretch(1)
         return page
 
@@ -787,12 +802,26 @@ class Launcher(QMainWindow):
             self._mark_dirty()
             self._refresh_characters()
 
+    def _sync_cap_to_active(self) -> None:
+        """加入角色超过同屏上限时自动把上限调大（输入框同步显示）。"""
+        row = self._cap_row
+        if row is None:
+            return
+        need = len(self._active_ids)
+        try:
+            cur = int(row.getter())
+        except (TypeError, ValueError):
+            cur = 0
+        if cur < need:
+            row.widget.setText(str(need))
+
     def _toggle_active(self, cid: str) -> None:
         if cid in self._active_ids:
             if len(self._active_ids) > 1:
                 self._active_ids.remove(cid)
         else:
             self._active_ids.append(cid)
+            self._sync_cap_to_active()
         self._mark_dirty()
         self._refresh_characters()
 
@@ -1082,7 +1111,11 @@ class Launcher(QMainWindow):
         self._dirty_label.setText("有未保存更改")
 
     def _collect(self) -> dict[str, str]:
-        updates = collect_updates(self._env, self._collect_widget_values())
+        values = self._collect_widget_values()
+        values["MAX_ONSCREEN_CHARACTERS"] = str(
+            onscreen_cap_for(len(self._active_ids), values.get("MAX_ONSCREEN_CHARACTERS", "3"))
+        )
+        updates = collect_updates(self._env, values)
         updates.pop("ACTIVE_CHARACTERS", None)
         updates["ACTIVE_CHARACTERS"] = ",".join(self._active_ids)
         if updates.get("ACTIVE_CHARACTERS") == self._env.get("ACTIVE_CHARACTERS", ""):

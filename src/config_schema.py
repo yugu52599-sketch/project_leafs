@@ -81,7 +81,14 @@ SCHEMA: tuple[FieldSpec, ...] = (
     FieldSpec("TTS_KEEP_ALIVE", "voice", "保持 TTS 常驻", "bool", "false", ""),
     # ── 角色 ──
     FieldSpec("ACTIVE_CHARACTERS", "characters", "同屏角色", "str", "mutsumi,sakiko", "逗号分隔，第一个为主角色"),
-    FieldSpec("MAX_ONSCREEN_CHARACTERS", "characters", "同屏上限", "int", "3", ""),
+    FieldSpec(
+        "MAX_ONSCREEN_CHARACTERS",
+        "characters",
+        "同屏上限",
+        "int",
+        "3",
+        "最多同屏显示几个角色；在「角色」页加入的角色超过上限时自动调大",
+    ),
     FieldSpec("MAX_DETACHED_WINDOWS", "characters", "最多拆出窗口数", "int", "1", ""),
     FieldSpec("ROLE_CARD_PATH", "characters", "角色卡路径（兼容）", "path", "", "迁移旧配置用"),
     FieldSpec("PRESET_JSON_PATH", "characters", "预设路径", "path", "presets/preset_clean.json", ""),

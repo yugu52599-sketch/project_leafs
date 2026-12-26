@@ -102,8 +102,15 @@ _SELF_CHAT_HINTS = (
     "可以接着聊，也可以突然想起别的相关的事，像真朋友聊天那样跳一点也没关系",
 )
 
+# 自聊时偶尔插入的「瞟一眼用户」标记：orchestrator 生成指令时带上它，
+# app.reply_fn 看到这个标记才把屏幕感知注入这一轮，避免每句都在分析屏幕。
+GLANCE_MARKER = "【这次可以瞟一眼用户】"
+
 
 class GroupChatOrchestrator:
+    # 她们闲聊时，每一轮「瞟一眼用户在干嘛」的概率（中间线：偶尔提，不刷屏）。
+    _DEFAULT_GLANCE_PROBABILITY = 0.3
+
     def __init__(
         self,
         chars: list[CharacterPack],
@@ -115,6 +122,7 @@ class GroupChatOrchestrator:
         max_chain: int = 2,
         max_rounds: int = 6,
         turn_gap: float = 0.0,
+        glance_probability: float = _DEFAULT_GLANCE_PROBABILITY,
         rng=random.random,
         sleep=time.sleep,
     ) -> None:
@@ -128,6 +136,7 @@ class GroupChatOrchestrator:
         self._max_chain = max(0, int(max_chain))
         self._max_rounds = max(1, int(max_rounds))
         self._turn_gap = max(0.0, float(turn_gap))
+        self._glance_probability = max(0.0, min(1.0, float(glance_probability)))
         self._rng = rng
         self._sleep = sleep
         self._stopped = False
@@ -204,17 +213,25 @@ class GroupChatOrchestrator:
             "只输出你自己的台词，不要替别人说话，不要分析或复述用户的屏幕内容。"
         )
 
-    def _self_chat_instruction(self, last_cid: str) -> str:
-        """她们之间闲聊时的引导：鼓励话题发散，而不是只补充上一位的话。"""
+    def _self_chat_instruction(self, last_cid: str, glance: bool = False) -> str:
+        """她们之间闲聊时的引导：鼓励话题发散；偶尔自然瞟一眼用户在做什么。"""
         hint = _SELF_CHAT_HINTS[self._hint_i % len(_SELF_CHAT_HINTS)]
         self._hint_i += 1
-        return (
+        text = (
             f"这是你们之间的自然闲聊，上一条是{self._display(last_cid)}说的。"
             f"像平时朋友聊天一样，用你自己的角色语气自然接一句：{hint}。"
-            "不要只补充上一位说的话，不要复述或重复前面已经说过的内容，"
-            "不要提用户，也不要分析用户的电脑屏幕。"
-            "不想说就只回复 [PASS]。只输出你自己的台词，不要替别人说话。"
+            "不要只补充上一位说的话，不要复述或重复前面已经说过的内容。"
         )
+        if glance:
+            text += (
+                f"{GLANCE_MARKER}聊着聊着可以突然瞟一眼用户此刻在做什么，"
+                "就像不经意看到他在忙、突然想起他一样，顺口关心、调侃或提一句；"
+                "自然一点，别像在汇报屏幕内容。"
+            )
+        else:
+            text += "这次先聊你们自己的，不要提用户，也不要分析用户的电脑屏幕。"
+        text += "不想说就只回复 [PASS]。只输出你自己的台词，不要替别人说话。"
+        return text
 
     def _chime_loop(self, primary_id: str, stop_event, after_speech: bool = True) -> None:
         others = [c for c in self._chars if c.id != primary_id]
@@ -295,6 +312,7 @@ class GroupChatOrchestrator:
         spoken = 1
         last = opener.id
         need_gap = True     # audible pause between the opener and the next turn
+        last_was_glance = False
         # 随机挑下一位（不按固定顺序轮流）；被挑到的人用 [PASS] 表示不接，
         # 再随机问剩下的人；所有人都 PASS 就自然结束。
         while not stop_event.is_set() and not self._stopped and spoken < self._max_rounds:
@@ -302,11 +320,21 @@ class GroupChatOrchestrator:
                 if not self._pause(stop_event):
                     break
                 need_gap = False
+            # 聊上几句之后，偶尔让这一轮的人「瞟一眼」用户在干嘛（不连续两轮，
+            # 也不在开场头两句就提用户），保持「聊着聊着突然想起来」的感觉。
+            glance = (
+                spoken >= 2
+                and not last_was_glance
+                and self._glance_probability > 0
+                and self._rng() < self._glance_probability
+            )
             spoke = False
             for c in self._next_speakers(last):
                 if stop_event.is_set() or self._stopped:
                     break
-                reply = self._get_reply(c.id, self._self_chat_instruction(last), stop_event)
+                reply = self._get_reply(
+                    c.id, self._self_chat_instruction(last, glance=glance), stop_event
+                )
                 if not reply or is_pass_reply(reply):
                     continue
                 self._deliver(c.id, reply, stop_event)
@@ -314,6 +342,7 @@ class GroupChatOrchestrator:
                 last = c.id
                 need_gap = True
                 spoke = True
+                last_was_glance = glance
                 break
             if not spoke:
                 break       # everyone else passed → the chat winds down

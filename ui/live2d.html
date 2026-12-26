@@ -203,9 +203,11 @@
         var stage = document.getElementById("stage");
         // preserveDrawingBuffer keeps the WebGL frame alive between compositor grabs —
         // without it the transparent canvas occasionally flashes blank (flicker) in
-        // QtWebEngine's translucent window.
+        // QtWebEngine's translucent window. antialias off + high-performance GPU keeps
+        // the frame budget safe with 5 Live2D models on one canvas.
         app = new PIXI.Application({
-          resizeTo: stage, transparent: true, antialias: true,
+          resizeTo: stage, transparent: true, backgroundAlpha: 0,
+          antialias: false, powerPreference: "high-performance",
           preserveDrawingBuffer: true
         });
         stage.prepend(app.view);
@@ -213,6 +215,9 @@
         app.view.style.left = "0";
         app.view.style.top = "0";
         app.view.style.pointerEvents = "none";
+        // Let Chromium restore the WebGL context if the GPU resets it (heavy 5-model
+        // scenes / driver hiccups); otherwise the canvas can stay blank/flashing.
+        app.view.addEventListener("webglcontextlost", function (ev) { ev.preventDefault(); });
         window.addEventListener("resize", function () { setTimeout(layout, 60); });
         return app;
       }

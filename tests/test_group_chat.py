@@ -5,6 +5,7 @@ import unittest
 
 from src.characters import CharacterPack
 from src.group_chat import (
+    GLANCE_MARKER,
     GroupChatOrchestrator,
     Transcript,
     has_other_speaker_line,
@@ -188,6 +189,7 @@ class OrchestratorTests(unittest.TestCase):
                 lambda cid, t, ins, e: f"{cid} 说点什么",
                 lambda c, t, e: spoken.append((c, t)),
                 chime_probability=1.0, max_chain=2, max_rounds=12,
+                glance_probability=0.0,
                 rng=random.Random(seed).random,
             )
             orch.start_self_chat(threading.Event())
@@ -207,6 +209,7 @@ class OrchestratorTests(unittest.TestCase):
             lambda cid, t, ins, e: "开场白" if "开场者" in ins else f"{cid} 接话",
             lambda c, t, e: spoken.append((c, t)),
             chime_probability=1.0, max_chain=2, max_rounds=4,
+            glance_probability=0.0,
             rng=lambda: next(seq, 0.0),
         )
         orch.start_self_chat(threading.Event())
@@ -235,7 +238,8 @@ class OrchestratorTests(unittest.TestCase):
             chars, Transcript(),
             lambda cid, t, ins, e: "开场白" if "开场者" in ins else f"{cid} 接话",
             lambda c, t, e: spoken.append((c, t)),
-            chime_probability=0.5, max_chain=2, max_rounds=6, rng=lambda: next(seq, 0.9),
+            chime_probability=0.5, max_chain=2, max_rounds=6, glance_probability=0.0,
+            rng=lambda: next(seq, 0.9),
         )
         orch.start_self_chat(threading.Event())
         speakers = [c for c, _ in spoken]
@@ -365,7 +369,8 @@ class OrchestratorTests(unittest.TestCase):
         orch = GroupChatOrchestrator(
             chars, Transcript(), reply_fn,
             lambda c, t, e: None,
-            chime_probability=1.0, max_chain=2, max_rounds=4, rng=lambda: 0.0,
+            chime_probability=1.0, max_chain=2, max_rounds=4,
+            glance_probability=0.0, rng=lambda: 0.0,
         )
         orch.start_self_chat(threading.Event())
         opener = instructions[0][1]
@@ -373,10 +378,44 @@ class OrchestratorTests(unittest.TestCase):
         self.assertIn("开场者", opener)
         self.assertIn("不要提用户", opener)
         self.assertIn("不要分析用户的电脑屏幕", opener)
+        self.assertNotIn(GLANCE_MARKER, opener)
         self.assertIn("不要只补充上一位说的话", follow)
         self.assertIn("不要提用户", follow)
         self.assertIn("不要分析用户的电脑屏幕", follow)
         self.assertIn("自然接一句", follow)
+        self.assertNotIn(GLANCE_MARKER, follow)
+
+    def test_self_chat_occasionally_glances_at_user(self):
+        # 偶尔「瞟一眼用户在干嘛」：开场和第一句接话不提用户，之后概率性出现，
+        # 且不会连续两轮都瞟。
+        chars = _chars()
+        instructions = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            instructions.append(instruction)
+            return "开场白" if "开场者" in instruction else f"{cid} 接话"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: None,
+            chime_probability=1.0, max_chain=2, max_rounds=7,
+            glance_probability=1.0, rng=lambda: 0.0,
+        )
+        orch.start_self_chat(threading.Event())
+        flags = [GLANCE_MARKER in ins for ins in instructions]
+        self.assertEqual(len(flags), 7)
+        self.assertFalse(flags[0])          # opener: pure topic start
+        self.assertFalse(flags[1])          # first follow-up: still about themselves
+        self.assertTrue(any(flags[2:]))     # later turns can glance at the user
+        for prev, cur in zip(flags, flags[1:]):
+            self.assertFalse(prev and cur)  # never two glance turns in a row
+        glance_ins = instructions[flags.index(True)]
+        self.assertIn("瞟一眼用户", glance_ins)
+        self.assertNotIn("不要提用户", glance_ins)
+        self.assertIn("不要只补充上一位说的话", glance_ins)
+
+    def test_self_chat_default_glance_probability_is_middle(self):
+        self.assertTrue(0.1 <= GroupChatOrchestrator._DEFAULT_GLANCE_PROBABILITY <= 0.5)
 
     def test_own_lines_cleaned_of_other_speakers(self):
         chars = _chars()

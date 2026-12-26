@@ -25,6 +25,7 @@ from src.characters import (
 from src.config import load_character_settings, load_settings
 from src.emotion_detector import detect_emotion_for_voice
 from src.group_chat import (
+    GLANCE_MARKER,
     GroupChatOrchestrator,
     Transcript,
     is_self_chat_trigger,
@@ -333,11 +334,11 @@ def main() -> None:
     def reply_fn(cid: str, transcript_text: str, instruction: str, stop_event) -> str:
         client = clients[cid]
         primary_cid = turn_ctx.get("primary") or primary.id
-        # 屏幕感知只给「主回应者」：接话/她们之间的闲聊不应该每句都分析用户的屏幕。
-        awareness_on = (
-            settings.screen_awareness_enabled
-            and turn_ctx.get("awareness", True)
-            and cid == primary_cid
+        glance = GLANCE_MARKER in (instruction or "")
+        # 屏幕感知：主回应者总是带；她们闲聊时只在被标记为「瞟一眼用户」的那一轮带，
+        # 其他闲聊/接话轮不带，避免每句都在分析屏幕。
+        awareness_on = settings.screen_awareness_enabled and (
+            glance or (turn_ctx.get("awareness", True) and cid == primary_cid)
         )
         awareness_text = awareness.inject_text(time.time()) if awareness_on else ""
         image = None

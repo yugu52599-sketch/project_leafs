@@ -85,6 +85,10 @@ class Live2DAssetsTests(unittest.TestCase):
         self.assertIn("preserveDrawingBuffer: true", HTML)
         self.assertIn("hasExpressionName", HTML)
         self.assertIn("hasMotionGroup", HTML)
+        # 5 models on one canvas: lower GPU cost + let Chromium restore a lost context
+        self.assertIn('powerPreference: "high-performance"', HTML)
+        self.assertIn("webglcontextlost", HTML)
+        self.assertIn("antialias: false", HTML)
 
     def test_html_hover_input_box_and_custom_tooltips(self):
         self.assertIn('inputBox.className = "inputbox"', HTML)

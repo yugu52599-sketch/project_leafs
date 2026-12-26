@@ -30,10 +30,12 @@ class AppHelpersTests(unittest.TestCase):
 
 
 class GroupChatAwarenessGuardTests(unittest.TestCase):
-    def test_screen_awareness_only_reaches_primary_and_not_self_chat(self):
-        # 她们之间的闲聊不应每句都注入屏幕感知；接话者也不该复述用户屏幕。
+    def test_screen_awareness_only_reaches_primary_and_glance_turns(self):
+        # 屏幕感知：主回应者总是带；她们闲聊只在带 GLANCE_MARKER 的那一轮带，
+        # 其余闲聊/接话轮不带，避免每句都在分析屏幕。
         src = (Path(__file__).resolve().parent.parent / "src" / "app.py").read_text(encoding="utf-8")
         self.assertIn('turn_ctx["awareness"] = False', src)
+        self.assertIn("GLANCE_MARKER", src)
         self.assertIn("cid == primary_cid", src)
         self.assertIn("awareness_on", src)
 

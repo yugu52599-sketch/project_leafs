@@ -69,10 +69,20 @@ _WS_EX_LAYERED = 0x80000
 
 
 def webview_chromium_flags() -> str:
-    """Low-footprint Chromium flags for the desktop pet web views (no --disable-gpu)."""
+    """Chromium flags for the desktop pet web views (no --disable-gpu).
+
+    - 软件页面合成（--disable-gpu-compositing）避免透明 QtWebEngine 窗口在 GPU 合成时
+      闪白/闪烁；WebGL 仍由 GPU 进程渲染。
+    - 半透明置顶窗口容易被 Windows 判定为被遮挡而暂停合成，关闭遮挡节流。
+    - 5 人同屏时 JS 堆放宽到 128MB（原 64MB），减少 GC 卡顿。
+    - 不再使用 --enable-low-end-device-mode：它会压缩 GPU/内存预算，多人同屏时更容易出问题。
+    """
     return (
-        "--enable-low-end-device-mode --process-per-site "
-        "--renderer-process-limit=1 --js-flags=--max-old-space-size=64"
+        "--process-per-site --renderer-process-limit=1 "
+        "--js-flags=--max-old-space-size=128 "
+        "--disable-gpu-compositing "
+        "--disable-backgrounding-occluded-windows "
+        "--disable-features=CalculateNativeWinOcclusion"
     )
 
 

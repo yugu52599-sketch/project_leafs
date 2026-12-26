@@ -470,6 +470,7 @@ def main() -> None:
             next_auto_topic_at = time.monotonic() + settings.auto_topic_interval_seconds
 
     pending_text = ""
+    pending_target = ""
     pending_work = ""
     pending_selfchat = False
     quit_requested = False
@@ -610,7 +611,7 @@ def main() -> None:
 
     def run_worker(worker_fn) -> bool:
         """Run a chat turn in a worker thread; poll for interrupt/new text meanwhile."""
-        nonlocal pending_text, pending_work, pending_selfchat, quit_requested
+        nonlocal pending_text, pending_target, pending_work, pending_selfchat, quit_requested
         stop_event = threading.Event()
         th = Thread(target=worker_fn, args=(stop_event,), daemon=True)
         th.start()
@@ -629,6 +630,7 @@ def main() -> None:
                         sd.stop()
                         orchestrator.stop()
                         pending_text = txt
+                        pending_target = str(cmd.get("target") or "")
                 elif ctype == "group_chat_start":
                     stop_event.set()
                     sd.stop()
@@ -663,6 +665,7 @@ def main() -> None:
                     sd.stop()
                     orchestrator.stop()
                     pending_text = payload
+                    pending_target = ""
                 elif kind == "work" and payload:
                     stop_event.set()
                     sd.stop()
@@ -700,6 +703,8 @@ def main() -> None:
 
             user_text = pending_text
             pending_text = ""
+            user_target = pending_target
+            pending_target = ""
             auto_topic_turn = False
             start_self_chat_now = False
 
@@ -723,6 +728,7 @@ def main() -> None:
                         txt = str(cmd.get("text", "")).strip()
                         if txt:
                             user_text = txt
+                            user_target = str(cmd.get("target") or "")
                             break
                     elif ctype == "quit":
                         quit_requested = True
@@ -747,6 +753,7 @@ def main() -> None:
                     break
                 elif kind == "text" and payload:
                     user_text = payload
+                    user_target = ""
             if quit_requested:
                 break
             if start_self_chat_now:
@@ -804,8 +811,16 @@ def main() -> None:
 
             turn_ctx["image"] = image_data_url
             turn_ctx["replies"] = []
-            turn_ctx["primary"] = route_user_message(user_text, packs) or primary.id
-            run_worker(lambda stop: orchestrator.handle_user_message(user_text, stop))
+            turn_ctx["primary"] = (
+                user_target
+                if user_target in packs_by_id
+                else (route_user_message(user_text, packs) or primary.id)
+            )
+            run_worker(
+                lambda stop: orchestrator.handle_user_message(
+                    user_text, stop, target=(user_target if user_target in packs_by_id else None)
+                )
+            )
             turn_ctx["image"] = None
             replies = [r for r in turn_ctx.pop("replies", []) if r]
             if replies:

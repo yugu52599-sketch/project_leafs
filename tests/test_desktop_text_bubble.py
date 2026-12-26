@@ -136,14 +136,19 @@ class ControllerBubbleTests(unittest.TestCase):
         self.assertIn('window.focusLive2DInput("sakiko");', "\n".join(self.win.scripts))
 
     def test_submit_text_bridge_appends_text_command(self):
-        self.c._on_text_submitted("mutsumi", "  晚上好。 ")
+        self.c._on_text_submitted("sakiko", "  晚上好。 ")
         lines = self.c._command_path.read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(lines), 1)
         cmd = json.loads(lines[0])
         self.assertEqual(cmd["type"], "text")
         self.assertEqual(cmd["text"], "晚上好。")
-        self.c._on_text_submitted("mutsumi", "   ")
+        # typing into a character's own input box targets that character first
+        self.assertEqual(cmd["target"], "sakiko")
+        self.c._on_text_submitted("sakiko", "   ")
         self.assertEqual(len(self.c._command_path.read_text(encoding="utf-8").splitlines()), 1)
+        self.c._submit_text("普通文本")
+        cmd2 = json.loads(self.c._command_path.read_text(encoding="utf-8").splitlines()[1])
+        self.assertNotIn("target", cmd2)
 
     def test_replay_window_resends_full_state(self):
         self.c._last_state = {

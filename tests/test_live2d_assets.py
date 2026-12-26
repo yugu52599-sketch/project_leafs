@@ -80,6 +80,12 @@ class Live2DAssetsTests(unittest.TestCase):
             self.assertIn(cls, HTML)
         self.assertIn("wheel", HTML)
 
+    def test_html_live2d_flicker_mitigations(self):
+        # keep the WebGL buffer between frames and only apply defined expressions/motions
+        self.assertIn("preserveDrawingBuffer: true", HTML)
+        self.assertIn("hasExpressionName", HTML)
+        self.assertIn("hasMotionGroup", HTML)
+
     def test_html_hover_input_box_and_custom_tooltips(self):
         self.assertIn('inputBox.className = "inputbox"', HTML)
         self.assertIn('classList.add("show")', HTML)

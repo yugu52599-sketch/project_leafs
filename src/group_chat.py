@@ -162,6 +162,7 @@ class GroupChatOrchestrator:
 
     def _deliver(self, cid: str, text: str, stop_event) -> None:
         self._transcript.append(cid, text, time.time())
+        print(f"[群聊] {self._display(cid)}：{text}")
         if not stop_event.is_set() and not self._stopped:
             try:
                 self._speak_fn(cid, text, stop_event)
@@ -200,12 +201,17 @@ class GroupChatOrchestrator:
             need_gap = True
             remaining = [o for o in others if o.id != c.id]
 
-    def handle_user_message(self, text: str, stop_event) -> None:
+    def handle_user_message(self, text: str, stop_event, target: str | None = None) -> None:
         self._stopped = False
         if not self._chars:
             return
         self._transcript.append("user", text, time.time())
-        primary = route_user_message(text, self._chars) or self._chars[0].id
+        # An explicit target (e.g. typed into a character's own input box) wins over
+        # keyword routing so that character answers first.
+        if target and str(target) in self._by_id:
+            primary = str(target)
+        else:
+            primary = route_user_message(text, self._chars) or self._chars[0].id
         instruction = (
             "你是主回应角色。请结合上面的对话流，用你自己的角色语气直接回应用户。"
             "只输出你自己的台词，不要替别人说话。"
@@ -243,8 +249,9 @@ class GroupChatOrchestrator:
         spoken = 1
         last = opener.id
         need_gap = True     # audible pause between the opener and the next turn
-        # Take turns: everyone except the last speaker gets a chance (gated by
-        # chime_probability); the first one who speaks becomes the new "last".
+        # Take turns: everyone except the last speaker gets a chance; the first one
+        # who speaks becomes the new "last". No random gate here — the next speaker
+        # decides with [PASS], so an explicit 她们聊聊 really is a back-and-forth.
         while not stop_event.is_set() and not self._stopped and spoken < self._max_rounds:
             if need_gap:
                 if not self._pause(stop_event):
@@ -254,8 +261,6 @@ class GroupChatOrchestrator:
             for c in self._next_speakers(last):
                 if stop_event.is_set() or self._stopped:
                     break
-                if self._rng() >= self._chime_probability:
-                    continue
                 reply = self._get_reply(c.id, self._chime_instruction(last), stop_event)
                 if not reply or is_pass_reply(reply):
                     continue

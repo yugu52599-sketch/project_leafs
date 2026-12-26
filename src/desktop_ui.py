@@ -692,7 +692,7 @@ class DesktopController(QObject):
     def _on_text_submitted(self, cid: str, text: str) -> None:
         text = str(text or "").strip()
         if text:
-            self._submit_text(text)
+            self._submit_text(text, target=cid)
 
     def _focus_input(self, cid: str) -> None:
         for key in self._window_keys_for(cid):
@@ -712,8 +712,11 @@ class DesktopController(QObject):
         except OSError:
             pass
 
-    def _submit_text(self, text: str) -> None:
-        self._append_command({"type": "text", "text": text})
+    def _submit_text(self, text: str, target: str = "") -> None:
+        payload: dict = {"type": "text", "text": text}
+        if target:
+            payload["target"] = target
+        self._append_command(payload)
 
     def _menu_state(self, target: str) -> dict:
         chars = {}

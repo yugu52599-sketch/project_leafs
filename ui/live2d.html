@@ -201,7 +201,13 @@
       function ensureApp() {
         if (app) return app;
         var stage = document.getElementById("stage");
-        app = new PIXI.Application({ resizeTo: stage, transparent: true, antialias: true });
+        // preserveDrawingBuffer keeps the WebGL frame alive between compositor grabs —
+        // without it the transparent canvas occasionally flashes blank (flicker) in
+        // QtWebEngine's translucent window.
+        app = new PIXI.Application({
+          resizeTo: stage, transparent: true, antialias: true,
+          preserveDrawingBuffer: true
+        });
         stage.prepend(app.view);
         app.view.style.position = "absolute";
         app.view.style.left = "0";
@@ -952,6 +958,28 @@
         if (!tickStarted) { tickStarted = true; requestAnimationFrame(tickLip); }
       };
 
+      // Only call expression()/motion() for names the model actually defines, and
+      // skip re-applying the same one — invalid / repeated switches churn the
+      // model's parameters and can make the sprite flash.
+      function hasMotionGroup(c, group) {
+        var im = c && c.model && c.model.internalModel;
+        var defs = im && im.motionManager && im.motionManager.definitions;
+        if (!defs || typeof defs !== "object") return true;
+        return Object.prototype.hasOwnProperty.call(defs, group);
+      }
+
+      function hasExpressionName(c, name) {
+        var im = c && c.model && c.model.internalModel;
+        var em = im && im.motionManager && im.motionManager.expressionManager;
+        var defs = em && em.definitions;
+        if (!defs || !defs.length) return true;
+        for (var i = 0; i < defs.length; i++) {
+          var d = defs[i] || {};
+          if (d.name === name || d.Name === name) return true;
+        }
+        return false;
+      }
+
       window.setLive2DStatus = function (arg1, arg2) {
         var id, status;
         if (arguments.length >= 2) { id = arg1; status = arg2; }
@@ -966,7 +994,10 @@
         var prev = c.status;
         c.status = status || "idle";
         if (c.status === "thinking" && c.meta && c.meta.motions && c.meta.motions.thinking && c.model) {
-          try { c.model.motion(c.meta.motions.thinking); } catch (e) {}
+          var tm = c.meta.motions.thinking;
+          if (hasMotionGroup(c, tm)) {
+            try { c.model.motion(tm); } catch (e) {}
+          }
         }
         renderStatus(c);
         updateInputButton(id);
@@ -1001,10 +1032,16 @@
           name = exps[voice][emotion];
         }
         if (!name && typeof exps[emotion] === "string") name = exps[emotion];
-        if (name && c.model) { try { c.model.expression(name); } catch (e) {} }
+        if (name && c.model && name !== c._expr && hasExpressionName(c, name)) {
+          c._expr = name;
+          try { c.model.expression(name); } catch (e) {}
+        }
         var motions = c.meta.motions || {};
         var mname = (voice && motions[voice] && motions[voice][emotion]) || motions[emotion];
-        if (mname && c.model) { try { c.model.motion(mname); } catch (e) {} }
+        if (mname && c.model && mname !== c._motion && hasMotionGroup(c, mname)) {
+          c._motion = mname;
+          try { c.model.motion(mname); } catch (e) {}
+        }
       };
 
       window.setLive2DChatting = function (flag) {

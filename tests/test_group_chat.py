@@ -275,6 +275,60 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(spoken, ["mutsumi"])
         self.assertLess(time.monotonic() - t0, 1.5)
 
+    def test_user_message_target_overrides_keyword_routing(self):
+        chars = _chars()
+        calls = []
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            calls.append(cid)
+            return f"{cid} 的回复"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=0.0, max_chain=0, max_rounds=4, rng=lambda: 0.99,
+        )
+        orch.handle_user_message("你好", threading.Event(), target="sakiko")
+        self.assertEqual(calls, ["sakiko"])
+        self.assertEqual(spoken[0][0], "sakiko")
+
+    def test_user_message_unknown_target_falls_back_to_routing(self):
+        chars = _chars()
+        calls = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            calls.append(cid)
+            return f"{cid} 的回复"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: None,
+            chime_probability=0.0, max_chain=0, max_rounds=4, rng=lambda: 0.99,
+        )
+        orch.handle_user_message("祥子你好", threading.Event(), target="ghost")
+        self.assertEqual(calls, ["sakiko"])
+        calls.clear()
+        orch.handle_user_message("你好", threading.Event(), target=None)
+        self.assertEqual(calls, ["mutsumi"])
+
+    def test_self_chat_ignores_chime_probability_gate(self):
+        # 她们聊聊 must really ping-pong: the next speaker decides via [PASS],
+        # not a random skip that silently ends the chat after one line.
+        chars = _chars()
+        spoken = []
+        orch = GroupChatOrchestrator(
+            chars, Transcript(),
+            lambda cid, t, ins, e: f"{cid} 说点什么",
+            lambda c, t, e: spoken.append((c, t)),
+            chime_probability=0.0, max_chain=0, max_rounds=4, rng=lambda: 0.99,
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertEqual(
+            [c for c, _ in spoken],
+            ["mutsumi", "sakiko", "mutsumi", "sakiko"],
+        )
+
     def test_own_lines_cleaned_of_other_speakers(self):
         chars = _chars()
         spoken = []

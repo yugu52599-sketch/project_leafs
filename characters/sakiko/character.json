@@ -57,7 +57,7 @@
     "role_card_path": "characters/sakiko/role_card_bot.json",
     "world_book_path": "world_book_mygo_mujica.json",
     "preset_json_path": "",
-    "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。祥子的口癖 desuwa 保留罗马字写法。",
+    "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。祥子的口癖「跌丝袜」（日语「ですわ」的中文谐音）统一写成这三个汉字，不要写「ですわ」或拉丁字母。",
     "trigger_keywords": [
       "丰川祥子",
       "小祥",
@@ -69,7 +69,7 @@
       "叫祥子",
       "祥子出来"
     ],
-    "switch_notice": "哼，找我有什么事desuwa？",
+    "switch_notice": "哼，找我有什么事跌丝袜？",
     "supports_mortis_voice": false,
     "force_voice": null,
     "reply_mode": "dialogue"

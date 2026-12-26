@@ -20,6 +20,26 @@
     "role_card_path": "characters/uika/role_card.json",
     "world_book_path": "world_book_mygo_mujica.json",
     "preset_json_path": "presets/preset_clean.json",
+    "live2d": {
+      "model_path": "characters/uika/live2d/045_casual-2023/index.json",
+      "idle_motion": "idle01",
+      "expressions": {
+        "uika": {
+          "normal": "idle01",
+          "excited": "smile01",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      },
+      "motions": {
+        "uika": {
+          "normal": "idle01",
+          "excited": "smile01",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      }
+    },
     "voices": [
       {
         "id": "uika",

@@ -35,20 +35,27 @@ characters/
 │  ├─ character.json
 │  ├─ role_card.json
 │  ├─ role_card_bot.json
-│  └─ tts/uika/                 # GPT-SoVITS 权重与参考音频
+│  ├─ tts/uika/                 # GPT-SoVITS 权重与参考音频
+│  └─ live2d/
+│     ├─ 045_casual-2023/       # 模型本体（index.json + data/）
+│     └─ 045_general/           # 共享动作/表情（index.json 用 ../045_general/ 引用）
 ├─ umiri/                       # 八幡海铃（Timoris；桌面 + Bot）
 │  ├─ character.json
 │  ├─ role_card.json
 │  ├─ role_card_bot.json
-│  └─ tts/umiri/
+│  ├─ tts/umiri/
+│  └─ live2d/{046_casual-2023, 046_general}/
 └─ nyamu/                       # 祐天寺若麦（喵梦 / Amoris；桌面 + Bot）
    ├─ character.json
    ├─ role_card.json
    ├─ role_card_bot.json
-   └─ tts/nyamu/
+   ├─ tts/nyamu/
+   └─ live2d/{026_casual-2023, 026_general}/
 ```
 
-> `uika` / `umiri` / `nyamu` 暂时没有 Live2D 模型与 `emotions/` 情绪参考音频；`voices[].rvc` 预留了 `characters/<id>/rvc/<voice>.pth` 的路径，放入 RVC 模型与索引后即可在启动器里启用。要同屏显示，需在 `.env` 的 `ACTIVE_CHARACTERS`（或启动器「角色」页）里勾选并配置 Live2D 模型。
+> `uika` / `umiri` / `nyamu` 暂时没有 `emotions/` 情绪参考音频；`voices[].rvc` 预留了 `characters/<id>/rvc/<voice>.pth` 的路径，放入 RVC 模型与索引后即可在启动器里启用。要同屏显示，需在 `.env` 的 `ACTIVE_CHARACTERS`（或启动器「角色」页）里勾选。
+>
+> Live2D 模型来自社区镜像 `beiqi7/live2d-mygo-mujica`（Bestdori 素材，仅限个人学习使用）：`0xx_casual-2023/` 是模型本体，`0xx_general/` 是共享动作与表情目录，两者必须放在同一父目录下（`index.json` 用 `../0xx_general/...` 相对引用）。`sakiko` 也补了 `035_general/`，她原有的 `341_jh_school_winter-2023/index.json` 同样引用 `../035_general/`。
 
 > 权重与模型文件（`live2d/`、`tts/`）不进 git、不进分享包；`emotions/` 目前只在本地/仓库内使用，分享包会排除。
 

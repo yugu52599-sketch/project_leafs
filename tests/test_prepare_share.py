@@ -62,6 +62,17 @@ class PrepareShareTests(unittest.TestCase):
         self.assertIn("src/a.py", copied)
         self.assertNotIn(".env", copied)
 
+    def test_unsafe_out_dir_detected(self):
+        from scripts import prepare_share as ps
+
+        self.assertTrue(ps._unsafe_out_dir(ps.PROJECT_ROOT))
+        self.assertTrue(ps._unsafe_out_dir(ps.PROJECT_ROOT.parent))
+        self.assertTrue(ps._unsafe_out_dir(ps.PROJECT_ROOT / "src"))
+        self.assertTrue(ps._unsafe_out_dir(Path.home()))
+        safe = Path(tempfile.mkdtemp()) / "share_out"
+        self.assertFalse(ps._unsafe_out_dir(safe))
+        shutil.rmtree(safe.parent, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

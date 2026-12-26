@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import socket
 import subprocess
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -51,6 +52,17 @@ def _vget(voice, key: str, default=None):
     return getattr(voice, key, default)
 
 
+def _proc_dead(proc) -> bool:
+    """True when a subprocess has exited (tolerant of fake proc objects in tests)."""
+    poll = getattr(proc, "poll", None)
+    if not callable(poll):
+        return False
+    try:
+        return poll() is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class TTSManager:
     def __init__(self, settings, process_launcher=None, port_checker=None, health_checker=None) -> None:
         self._settings = settings
@@ -60,6 +72,7 @@ class TTSManager:
         self._proc = None
         self._last_loaded: tuple[str, str] | None = None
         self._last_activity = time.monotonic()
+        self._lock = threading.RLock()
 
     # ── service lifecycle ────────────────────────────────────
     def _url(self) -> str:
@@ -119,23 +132,72 @@ class TTSManager:
             stderr=subprocess.DEVNULL,
         )
 
+    def _spawn_if_needed(self, settings) -> bool:
+        """Start the service subprocess unless a live one we launched already exists."""
+        if self._proc is not None and not _proc_dead(self._proc):
+            return True
+        self._proc = None
+        try:
+            self._proc = self._process_launcher(settings)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            print(f"[TTS] 启动 TTS 服务失败：{exc}")
+            self._proc = None
+            return False
+
+    def _terminate_proc(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is None:
+            return
+        try:
+            if not _proc_dead(proc):
+                proc.terminate()
+                wait = getattr(proc, "wait", None)
+                if callable(wait):
+                    try:
+                        wait(timeout=5.0)
+                    except Exception:  # noqa: BLE001
+                        kill = getattr(proc, "kill", None)
+                        if callable(kill):
+                            try:
+                                kill()
+                            except Exception:  # noqa: BLE001
+                                pass
+        except Exception:  # noqa: BLE001
+            pass
+
+    def shutdown(self) -> None:
+        """Stop any TTS service process we started (called on app exit)."""
+        with self._lock:
+            self._terminate_proc()
+            self._last_loaded = None
+
     def ensure_running(self, timeout: float = 90.0) -> bool:
+        with self._lock:
+            return self._ensure_running_locked(timeout)
+
+    def _ensure_running_locked(self, timeout: float) -> bool:
         s = self._settings
+        if self._proc is not None and _proc_dead(self._proc):
+            self._proc = None
         if s.tts_provider == "rvc":
             if self._health_checker(self._rvc_url()):
                 return True
             if not (getattr(s, "rvc_runtime_python", "") and getattr(s, "rvc_dir", "")):
                 return False
-            try:
-                self._proc = self._process_launcher(s)
-            except Exception as exc:  # noqa: BLE001
-                print(f"[TTS] 启动 RVC 服务失败：{exc}")
+            if not self._spawn_if_needed(s):
                 return False
             deadline = time.monotonic() + max(0.0, timeout)
             while time.monotonic() < deadline:
                 if self._health_checker(self._rvc_url()):
                     return True
+                if self._proc is not None and _proc_dead(self._proc):
+                    print("[TTS] RVC 服务进程已退出。")
+                    self._proc = None
+                    return False
                 time.sleep(0.5)
+            self._terminate_proc()
             return False
         host, port = self._host_port()
         if self._port_checker(host, port):
@@ -144,37 +206,40 @@ class TTSManager:
             return False
         if not (s.gpt_sovits_api_dir and s.gpt_sovits_runtime_python and s.gpt_sovits_model_pth and s.gpt_sovits_model_ckpt):
             return False
-        try:
-            self._proc = self._process_launcher(s)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[TTS] 启动 GPT-SoVITS 失败：{exc}")
+        if not self._spawn_if_needed(s):
             return False
         deadline = time.monotonic() + max(0.0, timeout)
         while time.monotonic() < deadline:
             if self._port_checker(host, port):
                 return True
+            if self._proc is not None and _proc_dead(self._proc):
+                print("[TTS] GPT-SoVITS 服务进程已退出。")
+                self._proc = None
+                return False
             time.sleep(0.1)
+        self._terminate_proc()
         return False
 
     def note_activity(self, now: float | None = None) -> None:
         self._last_activity = time.monotonic() if now is None else now
 
     def stop_if_idle(self, now: float | None = None) -> bool:
-        s = self._settings
-        if s.tts_keep_alive or s.tts_idle_stop_seconds <= 0:
-            return False
-        if self._proc is None:
-            return False
-        now = time.monotonic() if now is None else now
-        if (now - self._last_activity) < s.tts_idle_stop_seconds:
-            return False
-        try:
-            self._proc.terminate()
-        except Exception:  # noqa: BLE001
-            pass
-        self._proc = None
-        self._last_loaded = None
-        return True
+        with self._lock:
+            s = self._settings
+            if s.tts_keep_alive or s.tts_idle_stop_seconds <= 0:
+                return False
+            if self._proc is None:
+                return False
+            if _proc_dead(self._proc):
+                self._proc = None
+                self._last_loaded = None
+                return False
+            now = time.monotonic() if now is None else now
+            if (now - self._last_activity) < s.tts_idle_stop_seconds:
+                return False
+            self._terminate_proc()
+            self._last_loaded = None
+            return True
 
     # ── model weights ────────────────────────────────────────
     def switch_model(self, gpt_path: str, sovits_path: str) -> bool:
@@ -183,25 +248,27 @@ class TTSManager:
         gpt_path = _abs(gpt_path)
         sovits_path = _abs(sovits_path)
         key = (gpt_path, sovits_path)
-        if key == self._last_loaded:
-            return True
-        try:
-            resp = requests.post(
-                f"{self._url()}/set_model",
-                json={"gpt_model_path": gpt_path, "sovits_model_path": sovits_path},
-                timeout=60,
-            )
-            resp.raise_for_status()
-        except Exception as exc:  # noqa: BLE001
-            detail = ""
+        with self._lock:
+            if key == self._last_loaded:
+                return True
+            resp = None
             try:
-                detail = f" | {resp.text[:200]}"
-            except Exception:  # noqa: BLE001
-                pass
-            print(f"[TTS] 切换语音权重失败：{exc}{detail}")
-            return False
-        self._last_loaded = key
-        return True
+                resp = requests.post(
+                    f"{self._url()}/set_model",
+                    json={"gpt_model_path": gpt_path, "sovits_model_path": sovits_path},
+                    timeout=60,
+                )
+                resp.raise_for_status()
+            except Exception as exc:  # noqa: BLE001
+                detail = ""
+                try:
+                    detail = f" | {resp.text[:200]}"
+                except Exception:  # noqa: BLE001
+                    pass
+                print(f"[TTS] 切换语音权重失败：{exc}{detail}")
+                return False
+            self._last_loaded = key
+            return True
 
     # ── voice → speaker ──────────────────────────────────────
     def speaker_for(self, voice, emotion_ref_dir: str | None = None) -> GPTSoVITSSpeaker | RVCSpeaker | None:
@@ -227,7 +294,8 @@ class TTSManager:
         if not gs:
             return None
         if gs.get("gpt_model_path") and gs.get("sovits_model_path"):
-            self.switch_model(gs["gpt_model_path"], gs["sovits_model_path"])
+            if not self.switch_model(gs["gpt_model_path"], gs["sovits_model_path"]):
+                return None
         s = self._settings
         speaker = GPTSoVITSSpeaker(
             url=self._url(),

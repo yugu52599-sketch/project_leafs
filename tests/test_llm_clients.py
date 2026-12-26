@@ -57,6 +57,30 @@ class ChatClientTests(unittest.TestCase):
             c.reply("hi")
         self.assertNotIn("reasoning_effort", post.call_args.kwargs["json"])
 
+    def test_base_url_with_v1_not_doubled(self):
+        c = ChatClient("k", "https://api.deepseek.com/v1/", "m", "sys")
+        with mock.patch("requests.post", return_value=_openai_ok()) as post:
+            c.reply("hi")
+        self.assertEqual(post.call_args.args[0], "https://api.deepseek.com/v1/chat/completions")
+
+    def test_stream_sets_utf8_encoding_and_closes(self):
+        closed = []
+
+        class ClosingResp(FakeResp):
+            def close(self):
+                closed.append(True)
+
+        c = ChatClient("k", "https://api.deepseek.com", "m", "sys")
+        resp = ClosingResp(
+            lines=['data: {"choices":[{"delta":{"content":"你好"}}]}', "data: [DONE]"],
+            headers={"Content-Type": "text/event-stream"},
+        )
+        with mock.patch("requests.post", return_value=resp):
+            chunks = list(c.reply_stream("hi"))
+        self.assertEqual("".join(chunks), "你好")
+        self.assertEqual(resp.encoding, "utf-8")
+        self.assertEqual(closed, [True])
+
     def test_stream_parses_sse(self):
         c = ChatClient("k", "https://api.deepseek.com", "m", "sys")
         lines = [
@@ -135,6 +159,13 @@ class AnthropicClientTests(unittest.TestCase):
         with mock.patch("requests.post", return_value=resp):
             chunks = list(c.reply_stream("hi"))
         self.assertEqual("".join(chunks), "你好")
+
+    def test_base_url_with_v1_not_doubled(self):
+        c = AnthropicClient("k", "https://api.anthropic.com/v1/", "m", "sys")
+        resp = FakeResp(json_data={"content": [{"type": "text", "text": "ok"}]})
+        with mock.patch("requests.post", return_value=resp) as post:
+            c.reply("hi")
+        self.assertEqual(post.call_args.args[0], "https://api.anthropic.com/v1/messages")
 
     def test_chat_with_tools_extracts_system_role(self):
         c = AnthropicClient("k", "https://api.anthropic.com", "m", "")

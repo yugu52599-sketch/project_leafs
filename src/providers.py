@@ -55,19 +55,33 @@ class ProviderStore:
         self._path = Path(path)
         self._profiles: list[ProviderProfile] = []
         self._active: dict[str, str] = {}
+        self._corrupt = False
 
     def load(self) -> None:
         self._profiles = []
         self._active = {}
+        self._corrupt = False
         if not self._path.exists():
             return
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as exc:
+            self._corrupt = True
+            print(f"[供应商] 读取 {self._path} 失败：{exc}（将保留原文件备份）")
             return
-        for item in data.get("profiles", []):
+        if not isinstance(data, dict):
+            self._corrupt = True
+            print(f"[供应商] {self._path} 格式不对（应为 JSON 对象），已忽略。")
+            return
+        raw_profiles = data.get("profiles", [])
+        if not isinstance(raw_profiles, list):
+            raw_profiles = []
+        for item in raw_profiles:
             if not isinstance(item, dict) or not item.get("id"):
                 continue
+            models = item.get("models", {})
+            capabilities = item.get("capabilities", {})
+            extra = item.get("extra", {})
             self._profiles.append(
                 ProviderProfile(
                     id=str(item["id"]),
@@ -75,9 +89,9 @@ class ProviderStore:
                     protocol=str(item.get("protocol", "openai_chat")),
                     base_url=str(item.get("base_url", "")).rstrip("/"),
                     api_key=str(item.get("api_key", "")),
-                    models=dict(item.get("models", {}) or {}),
-                    capabilities=dict(item.get("capabilities", {}) or {}),
-                    extra=dict(item.get("extra", {}) or {}),
+                    models={str(k): str(v) for k, v in models.items() if v} if isinstance(models, dict) else {},
+                    capabilities={str(k): bool(v) for k, v in capabilities.items()} if isinstance(capabilities, dict) else {},
+                    extra=dict(extra) if isinstance(extra, dict) else {},
                 )
             )
         active = data.get("active", {})
@@ -90,7 +104,7 @@ class ProviderStore:
             "active": self._active,
             "profiles": [asdict(p) for p in self._profiles],
         }
-        tmp = self._path.with_name(self._path.name + ".tmp")
+        tmp = self._path.with_name(f"{self._path.name}.{os.getpid()}.tmp")
         # providers.json holds API keys: create the temp file owner-only (0o600)
         # and replace atomically.
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
@@ -159,6 +173,14 @@ class ProviderStore:
     def ensure_from_env(self, api_key: str, base_url: str, model: str) -> None:
         if self._profiles:
             return
+        if self._corrupt and self._path.exists():
+            # Keep a copy of the unreadable file before replacing it with a fresh default.
+            backup = self._path.with_name(self._path.name + ".bak")
+            try:
+                if not backup.exists():
+                    backup.write_bytes(self._path.read_bytes())
+            except OSError:
+                pass
         self._profiles.append(
             ProviderProfile(
                 id="default",

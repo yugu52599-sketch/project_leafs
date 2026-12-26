@@ -95,6 +95,7 @@ def make_dispatch_tool(
         output = res.summary or (
             "（子代理未给出结论）" if res.ok else f"（子代理中止：{res.stop_reason}）"
         )
-        return ToolResult(ok=res.ok, output=output[:4096])
+        error = "" if res.ok else (res.summary or f"子代理中止：{res.stop_reason}")
+        return ToolResult(ok=res.ok, output=output[:4096], error=error)
 
     return DISPATCH_TOOL_SPEC, handler

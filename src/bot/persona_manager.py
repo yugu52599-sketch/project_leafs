@@ -253,7 +253,8 @@ class PersonaManager:
         if self._manifest_path.exists():
             try:
                 manifest = json.loads(self._manifest_path.read_text(encoding="utf-8"))
-                active = str(manifest.get("active") or "")
+                if isinstance(manifest, dict):
+                    active = str(manifest.get("active") or "")
             except (OSError, json.JSONDecodeError) as exc:
                 print(f"[人设] manifest.json 解析失败: {exc}")
 
@@ -405,9 +406,15 @@ class PersonaManager:
         """Poll ``runtime/bot_commands.jsonl`` for external switch commands."""
         cmd_file = Path("runtime/bot_commands.jsonl")
         cmd_file.parent.mkdir(parents=True, exist_ok=True)
-        cmd_file.write_text("", encoding="utf-8")
-        last_size = 0
-        print("[人设] 命令监听已启动（已清空旧命令）。")
+        try:
+            if not cmd_file.exists():
+                cmd_file.write_text("", encoding="utf-8")
+            # Skip any old commands instead of truncating (a switch written during
+            # startup must not be lost).
+            last_size = cmd_file.stat().st_size
+        except OSError:
+            last_size = 0
+        print("[人设] 命令监听已启动。")
 
         while True:
             await asyncio.sleep(interval)
@@ -427,6 +434,8 @@ class PersonaManager:
                         try:
                             cmd = json.loads(line)
                         except json.JSONDecodeError:
+                            continue
+                        if not isinstance(cmd, dict):
                             continue
                         if cmd.get("command") == "switch_persona":
                             pid = cmd.get("persona_id", "")

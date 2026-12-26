@@ -138,8 +138,14 @@ class ChatClient:
             payload["reasoning_effort"] = self._reasoning_effort
         return payload
 
+    def _endpoint(self) -> str:
+        base = self._base_url.rstrip("/")
+        if base.endswith("/v1"):
+            return f"{base}/chat/completions"
+        return f"{base}/v1/chat/completions"
+
     def _post(self, payload: dict, stream: bool = False):
-        url = f"{self._base_url}/v1/chat/completions"
+        url = self._endpoint()
         resp = requests.post(url, headers=self._headers(), json=payload, timeout=self._timeout, stream=stream)
         if (
             resp.status_code == 400
@@ -183,23 +189,37 @@ class ChatClient:
         payload = self._payload(messages)
         payload["stream"] = True
         resp = self._post(payload, stream=True)
-        for line in resp.iter_lines(decode_unicode=True):
-            if not line or not line.startswith("data: "):
-                continue
-            data_str = line[6:]
-            if data_str.strip() == "[DONE]":
-                break
-            try:
-                data = json.loads(data_str)
-                choices = data.get("choices") or []
-                if not choices:
+        # Some providers omit charset on text/event-stream; requests would then
+        # decode as ISO-8859-1 and garble UTF-8 Chinese chunks.
+        try:
+            resp.encoding = "utf-8"
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            for line in resp.iter_lines(decode_unicode=True):
+                if not line or not line.startswith("data: "):
                     continue
-                delta = choices[0].get("delta", {}) or {}
-                content = delta.get("content") or ""
-                if content:
-                    yield content
-            except (json.JSONDecodeError, KeyError, IndexError, AttributeError):
-                continue
+                data_str = line[6:]
+                if data_str.strip() == "[DONE]":
+                    break
+                try:
+                    data = json.loads(data_str)
+                    choices = data.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta", {}) or {}
+                    content = delta.get("content") or ""
+                    if content:
+                        yield content
+                except (json.JSONDecodeError, KeyError, IndexError, AttributeError):
+                    continue
+        finally:
+            close = getattr(resp, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def chat_with_tools(self, messages: list[dict], tools: list[dict]) -> ToolReply:
         payload = self._payload(to_openai_messages(messages))

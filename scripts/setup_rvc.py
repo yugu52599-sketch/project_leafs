@@ -106,11 +106,28 @@ def download(url: str, dest: Path, *, min_size: int = MIN_ASSET) -> bool:
         return False
 
 
+def _safe_to_remove(path: Path) -> bool:
+    """Refuse to delete the drive root, home, project root or any ancestor of it."""
+    try:
+        p = Path(path).resolve()
+        home = Path.home().resolve()
+        project = PROJECT_ROOT.resolve()
+    except OSError:
+        return False
+    if p == p.parent or p == home or p == project:
+        return False
+    if project.is_relative_to(p):
+        return False
+    return True
+
+
 def step_clone(rvc_dir: Path) -> None:
     if (rvc_dir / "infer" / "vc" / "modules.py").is_file():
         log("RVC repo already present")
         return
     if rvc_dir.exists() and any(rvc_dir.iterdir()):
+        if not _safe_to_remove(rvc_dir):
+            raise RuntimeError(f"拒绝删除不安全的目录：{rvc_dir}")
         log("RVC directory exists but is incomplete; removing before clone")
         shutil.rmtree(rvc_dir, ignore_errors=True)
     run(["git", "-c", "http.proxy=", "-c", "https.proxy=", "clone", "--depth", "1", RVC_REPO, str(rvc_dir)])

@@ -1,10 +1,9 @@
-import threading
 import time
 import unittest
 from types import SimpleNamespace
 
 from src.prompt_helpers import build_user_text
-from src.screen_awareness import AwarenessLoop, AwarenessState, ScreenAwareness
+from src.screen_awareness import AwarenessLoop, ScreenAwareness
 
 URL = "data:image/jpeg;base64,AAA"
 

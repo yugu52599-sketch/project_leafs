@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from src.agent.permissions import PermissionGate
-from src.agent.tools import TOOL_SPECS, execute_tool
+from src.agent.tools import TOOL_SPECS, ToolResult, execute_tool
 
 
 @dataclass
@@ -139,16 +139,25 @@ class AgentLoop:
                 if tc.name not in self._allowed:
                     content = f"错误：工具 {tc.name} 不在允许列表中"
                     approved = False
-                elif not self._gate.request(tc.name, tc.arguments):
-                    content = "错误：用户拒绝了该操作"
-                    approved = False
                 else:
-                    approved = True
-                    if tc.name in self._handlers:
-                        res = self._handlers[tc.name](tc.arguments)
+                    try:
+                        gate_ok = self._gate.request(tc.name, tc.arguments)
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"[Agent] 权限确认失败：{exc}")
+                        gate_ok = False
+                    if not gate_ok:
+                        content = "错误：用户拒绝了该操作"
+                        approved = False
                     else:
-                        res = execute_tool(tc.name, tc.arguments, self._workspace)
-                    content = res.output if res.ok else f"错误：{res.error}"
+                        approved = True
+                        if tc.name in self._handlers:
+                            try:
+                                res = self._handlers[tc.name](tc.arguments)
+                            except Exception as exc:  # noqa: BLE001
+                                res = ToolResult(ok=False, output="", error=str(exc))
+                        else:
+                            res = execute_tool(tc.name, tc.arguments, self._workspace)
+                        content = res.output if res.ok else f"错误：{res.error}"
                 content = content[: 16 * 1024]
                 record = {
                     "ts": int(time.time()),

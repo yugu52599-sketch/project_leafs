@@ -111,6 +111,15 @@ class ScaleAndWindowStateTests(unittest.TestCase):
             p.parse_window_state('{"main": ["x", 1], "scale": "big"}'),
             {"pos": None, "scale": None},
         )
+        # non-finite numbers must not crash int()/float() conversion
+        self.assertEqual(
+            p.parse_window_state('{"main": [Infinity, 1], "scale": NaN}'),
+            {"pos": None, "scale": None},
+        )
+        self.assertEqual(
+            p.parse_window_state('{"main": [1, 2], "scale": Infinity}'),
+            {"pos": (1, 2), "scale": None},
+        )
 
     def test_resolve_window_origin(self):
         screens = [(0, 0, 1920, 1080)]

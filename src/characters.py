@@ -48,15 +48,19 @@ def load_characters(base_dir: Path) -> dict[str, CharacterPack]:
         if not cid or cid != path.parent.name:
             print(f"[角色] 跳过 id 与目录不匹配的角色包: {path}")
             continue
+        raw_aliases = data.get("aliases")
+        aliases = [str(a) for a in raw_aliases] if isinstance(raw_aliases, list) else []
+        raw_agent = data.get("agent")
+        agent = dict(raw_agent) if isinstance(raw_agent, dict) else {}
         packs[cid] = CharacterPack(
             id=cid,
             name=str(data.get("name") or cid),
-            aliases=[str(a) for a in (data.get("aliases") or [])],
+            aliases=aliases,
             accent_color=str(data.get("accent_color") or "#5F7355"),
             self_description=str(data.get("self_description") or ""),
             desktop=data.get("desktop") if isinstance(data.get("desktop"), dict) else None,
             bot=data.get("bot") if isinstance(data.get("bot"), dict) else None,
-            agent=dict(data.get("agent") or {}),
+            agent=agent,
             root=path.parent,
         )
     return packs
@@ -100,13 +104,15 @@ def voice_configs(pack: CharacterPack) -> list[VoiceConfig]:
     return out
 
 
-def build_self_recognition(chars: list[CharacterPack]) -> str:
+def build_self_recognition(chars: list[CharacterPack], self_id: str | None = None) -> str:
+    """Describe who's on screen from the perspective of ``self_id`` (default: first/primary)."""
     if not chars:
         return ""
     parts: list[str] = []
     for i, pack in enumerate(chars):
         desc = pack.self_description or pack.name
-        if i == 0:
+        is_self = pack.id == self_id if self_id else i == 0
+        if is_self:
             parts.append(f"屏幕上出现的{desc}是你自己（{pack.name}）")
         else:
             parts.append(f"{desc}是{pack.name}，你的同伴")

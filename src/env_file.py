@@ -11,7 +11,7 @@ def write_private(path: Path, text: str) -> None:
     """Atomically write *text* to *path* with owner-only permissions (0o600)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
@@ -23,6 +23,38 @@ def write_private(path: Path, text: str) -> None:
     except OSError:
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
+
+
+def encode_env_value(value: str) -> str:
+    """Encode a value for a single KEY=value line (dotenv-compatible).
+
+    Values containing newlines / quotes are written as double-quoted with \\n-style
+    escapes so python-dotenv parses them back to the exact original string.
+    """
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    if "\n" in text or '"' in text or text.startswith((" ", "\t")) or text.endswith((" ", "\t")):
+        escaped = (
+            text.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+        )
+        return f'"{escaped}"'
+    return text
+
+
+_ESCAPE_RE = re.compile(r'\\([nrt"\\])')
+_ESCAPE_MAP = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
+
+
+def decode_env_value(val: str) -> str:
+    val = val.strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+        inner = val[1:-1]
+        if val[0] == '"':
+            return _ESCAPE_RE.sub(lambda m: _ESCAPE_MAP[m.group(1)], inner)
+        return inner
+    return val
 
 
 class EnvFile:
@@ -47,16 +79,14 @@ class EnvFile:
             if not m:
                 continue
             key = m.group(1)
-            val = m.group(2).strip()
-            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
-                val = val[1:-1]
+            val = decode_env_value(m.group(2))
             raw[key] = val
             self._key_index[key] = i
         return raw
 
     def save(self, updates: dict[str, str]) -> None:
         for key, value in updates.items():
-            new_line = f"{key}={value}\n"
+            new_line = f"{key}={encode_env_value(value)}\n"
             if key in self._key_index:
                 self._lines[self._key_index[key]] = new_line
             else:

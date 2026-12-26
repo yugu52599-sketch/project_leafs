@@ -136,9 +136,43 @@ def _set_window_click_through(hwnd: int, enabled: bool) -> bool:
         return False
 
 
+def static_path_allowed(rel_posix: str) -> bool:
+    """Only the web UI and per-character Live2D model folders may be served.
+
+    Never expose .env, runtime/ (API keys, memories), characters' JSON or source.
+    """
+    rel = (rel_posix or "").replace("\\", "/").strip("/")
+    if not rel:
+        return False
+    parts = [p for p in rel.split("/") if p]
+    if not parts or any(p.startswith(".") for p in parts):
+        return False
+    if parts[0] == "ui":
+        return len(parts) >= 2
+    if parts[0] == "characters" and len(parts) >= 4 and parts[2] == "live2d":
+        return True
+    return False
+
+
 class _SilentStaticHandler(SimpleHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:  # noqa: D401
         return
+
+    def list_directory(self, path):  # noqa: D401
+        # No directory listings.
+        self.send_error(404, "Not Found")
+        return None
+
+    def translate_path(self, path: str) -> str:
+        fs_path = super().translate_path(path)
+        directory = getattr(self, "directory", "") or "."
+        try:
+            rel = Path(fs_path).resolve().relative_to(Path(directory).resolve()).as_posix()
+        except (OSError, ValueError):
+            rel = ""
+        if not static_path_allowed(rel):
+            return str(Path(directory) / "__not_found__")
+        return fs_path
 
 
 class _LocalStaticServer:
@@ -466,6 +500,7 @@ class _ApprovalBar(QWidget):
         super().__init__()
         self._on_decision = on_decision
         self._request_id = ""
+        self._shown_id = ""
         c = ui_theme.COLORS
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -507,7 +542,11 @@ class _ApprovalBar(QWidget):
         self.resize(500, 180)
 
     def show_request(self, request: dict) -> None:
-        self._request_id = str(request.get("id", ""))
+        req_id = str(request.get("id", ""))
+        if req_id and req_id == self._shown_id and self.isVisible():
+            return  # same request: don't repeatedly re-raise / steal focus
+        self._shown_id = req_id
+        self._request_id = req_id
         self._title.setText(f"{request.get('actor', '?')} 想执行 {request.get('tool', '?')}")
         preview = str(request.get("preview") or request.get("args_summary") or "")[:400]
         self._preview.setText(preview)
@@ -518,9 +557,15 @@ class _ApprovalBar(QWidget):
         self.show()
         self.raise_()
 
+    def dismiss(self) -> None:
+        self._request_id = ""
+        self._shown_id = ""
+        self.hide()
+
     def _decide(self, decision: str) -> None:
         req_id = self._request_id
         self._request_id = ""
+        self._shown_id = ""
         self.hide()
         if req_id:
             self._on_decision(req_id, decision)
@@ -808,7 +853,7 @@ class DesktopController(QObject):
                 status_js = json.dumps(status, ensure_ascii=False)
                 for key in self._window_keys_for(cid):
                     self._windows[key].run_js(f"window.setLive2DStatus({cid_js}, {status_js});")
-            if emotion and emotion != prev.get("emotion"):
+            if emotion and (emotion != prev.get("emotion") or voice != prev.get("voice", "")):
                 emo_js = json.dumps(emotion, ensure_ascii=False)
                 voice_js = json.dumps(voice, ensure_ascii=False)
                 for key in self._window_keys_for(cid):
@@ -904,9 +949,13 @@ class DesktopController(QObject):
             )
         except OSError:
             pass
+        # Only remove the request file if it still belongs to the request we answered;
+        # a newer request may already have replaced it.
         try:
-            (runtime_dir / "agent_approval.json").unlink()
-        except OSError:
+            current = json.loads((runtime_dir / "agent_approval.json").read_text(encoding="utf-8"))
+            if isinstance(current, dict) and str(current.get("id", "")) == request_id:
+                (runtime_dir / "agent_approval.json").unlink()
+        except (OSError, json.JSONDecodeError):
             pass
         self._approval_seen_id = request_id
 
@@ -915,6 +964,9 @@ class DesktopController(QObject):
         try:
             request = json.loads(req_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
+            # Request gone (answered/cancelled elsewhere) → hide a stale bar.
+            if self._approval_bar.isVisible():
+                self._approval_bar.dismiss()
             return
         if not isinstance(request, dict):
             return

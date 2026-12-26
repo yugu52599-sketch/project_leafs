@@ -8,13 +8,47 @@ from __future__ import annotations
 
 import asyncio
 import json
+from urllib.parse import parse_qs, urlparse
 
-import websockets
-from websockets.server import serve
 from websockets.exceptions import ConnectionClosed
+from websockets.server import serve
 
 from src.bot.message_handler import BotState, handle_incoming_message
 from src.bot.rate_limiter import RateLimiter
+
+
+def _parse_ws_endpoint(ws_url: str) -> tuple[str, int]:
+    """Host/port we listen on (NapCatQQ connects to us; path/query are ignored)."""
+    parsed = urlparse((ws_url or "").strip())
+    host = parsed.hostname or "127.0.0.1"
+    try:
+        port = int(parsed.port or 3001)
+    except ValueError:
+        port = 3001
+    return host, port
+
+
+def _client_token(ws) -> str:
+    """Extract the access token a OneBot client presented (Bearer header or query)."""
+    try:
+        req = getattr(ws, "request", None)
+        if req is None:
+            return ""
+        headers = getattr(req, "headers", None) or {}
+        auth = headers.get("Authorization") or headers.get("authorization") or ""
+        if isinstance(auth, str) and auth:
+            if auth.lower().startswith("bearer "):
+                return auth[7:].strip()
+            return auth.strip()
+        path = getattr(req, "path", "") or ""
+        if "?" in path:
+            qs = parse_qs(urlparse(path).query)
+            values = qs.get("access_token") or qs.get("token") or []
+            if values:
+                return str(values[0])
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
 
 
 async def connect_ws(
@@ -25,35 +59,44 @@ async def connect_ws(
 ) -> None:
     """Start a WebSocket server.  NapCatQQ connects to us as a client."""
 
-    ws_url = bot_settings.ws_url  # e.g. ws://127.0.0.1:3001
-    # Parse host:port from the URL
-    host = "127.0.0.1"
-    port = 3001
-    if "://" in ws_url:
-        parts = ws_url.split("://")[1].split(":")
-        host = parts[0]
-    if ":" in ws_url.split("://")[1]:
-        port = int(ws_url.split("://")[1].split(":")[1])
+    host, port = _parse_ws_endpoint(bot_settings.ws_url)
+    expected_token = str(getattr(bot_settings, "access_token", "") or "").strip()
 
     print(f"[Bot] WebSocket 服务器启动在: ws://{host}:{port}")
+    if expected_token:
+        print("[Bot] 已启用 Access Token 校验。")
     print("[Bot] 等待 NapCatQQ 连接...")
 
     async def _on_client(ws):
         """Handle a single client connection (NapCatQQ)."""
+        if expected_token and _client_token(ws) != expected_token:
+            print("[Bot] 拒绝连接：Access Token 不匹配。")
+            try:
+                await ws.close(code=1008, reason="invalid access token")
+            except Exception:  # noqa: BLE001
+                pass
+            return
         remote = ws.remote_address
         print(f"[Bot] [OK] NapCatQQ 已连接: {remote}")
         state.ws = ws  # make available for sending replies
         try:
             async for raw_message in ws:
-                await _dispatch(
-                    raw_message, ws, state, rate_limiter, bot_settings, message_queue
-                )
+                try:
+                    await _dispatch(
+                        raw_message, ws, state, rate_limiter, bot_settings, message_queue
+                    )
+                except ConnectionClosed:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    # A bad frame must not drop the NapCatQQ connection.
+                    print(f"[Bot] 处理消息失败: {type(exc).__name__}: {exc}")
         except ConnectionClosed as exc:
             print(f"[Bot] NapCatQQ 连接关闭: code={exc.code} reason={exc.reason}")
         except Exception as exc:
             print(f"[Bot] 连接异常: {type(exc).__name__}: {exc}")
         finally:
-            state.ws = None
+            if state.ws is ws:
+                state.ws = None
 
     async with serve(_on_client, host, port):
         await asyncio.Future()  # run forever
@@ -73,8 +116,21 @@ async def _dispatch(
         event = json.loads(
             raw_message if isinstance(raw_message, str) else raw_message.decode("utf-8")
         )
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         print(f"[Bot] 收到无效 JSON: {str(raw_message)[:200]}")
+        return
+    if not isinstance(event, dict):
+        return
+
+    # Action responses (e.g. send_group_msg) carry no post_type; remember the
+    # returned message_id so reply-chain triggers can recognise replies to us.
+    if "post_type" not in event and isinstance(event.get("echo"), str):
+        echo = event["echo"]
+        data = event.get("data")
+        if echo.startswith("send_") and isinstance(data, dict) and data.get("message_id") is not None:
+            state.sent_message_ids.add(str(data["message_id"]))
+            while len(state.sent_message_ids) > 500:
+                state.sent_message_ids.pop()
         return
 
     post_type = event.get("post_type", "")

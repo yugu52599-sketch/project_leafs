@@ -265,6 +265,38 @@ class ExecuteToolTests(unittest.TestCase):
         self.assertIn("hello", res.output)
 
 
+class AgentSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.ws = Path(tempfile.mkdtemp()).resolve()
+        (self.ws / ".env").write_text("OPENAI_API_KEY=sk-secret\n", encoding="utf-8")
+        (self.ws / "runtime").mkdir()
+        (self.ws / "runtime" / "providers.json").write_text('{"api_key":"sk"}', encoding="utf-8")
+        (self.ws / "notes.txt").write_text("hello world\n", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.ws, ignore_errors=True)
+
+    def test_sensitive_files_blocked_for_all_file_tools(self):
+        for args in ({"path": ".env"}, {"path": "runtime/providers.json"}):
+            self.assertFalse(execute_tool("read_file", args, self.ws).ok)
+            self.assertFalse(execute_tool("write_file", {**args, "content": "x"}, self.ws).ok)
+            self.assertFalse(execute_tool("edit_file", {**args, "old": "a", "new": "b"}, self.ws).ok)
+        self.assertFalse(execute_tool("grep", {"pattern": "secret", "path": "runtime"}, self.ws).ok)
+        res = execute_tool("grep", {"pattern": "secret"}, self.ws)
+        self.assertTrue(res.ok)
+        self.assertNotIn("OPENAI_API_KEY", res.output)
+
+    def test_web_fetch_blocks_local_addresses(self):
+        for url in (
+            "http://127.0.0.1:8080/x",
+            "http://localhost/x",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.1/",
+        ):
+            res = execute_tool("web_fetch", {"url": url}, self.ws)
+            self.assertFalse(res.ok, url)
+
+
 class RunCommandTests(unittest.TestCase):
     def setUp(self):
         self.ws = Path(tempfile.mkdtemp()).resolve()

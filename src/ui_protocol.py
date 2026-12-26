@@ -171,11 +171,14 @@ def parse_window_state(raw: str) -> dict:
     if (
         isinstance(main, (list, tuple))
         and len(main) == 2
-        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in main)
+        and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+            for v in main
+        )
     ):
         out["pos"] = (int(main[0]), int(main[1]))
     scale = data.get("scale")
-    if isinstance(scale, (int, float)) and not isinstance(scale, bool) and not math.isnan(float(scale)):
+    if isinstance(scale, (int, float)) and not isinstance(scale, bool) and math.isfinite(float(scale)):
         out["scale"] = float(scale)
     return out
 

@@ -84,6 +84,14 @@ class CharactersTests(unittest.TestCase):
         self.assertIn("绿色长发的少女是你自己（若叶睦）", text)
         self.assertIn("蓝色双马尾的少女是丰川祥子，你的同伴", text)
 
+    def test_build_self_recognition_for_secondary_character(self):
+        _write_char(self.dir, "a", name="若叶睦", self_description="绿色长发的少女")
+        _write_char(self.dir, "b", name="丰川祥子", self_description="蓝色双马尾的少女")
+        packs = active_packs(self.dir, ["a", "b"])
+        text = build_self_recognition(packs, self_id="b")
+        self.assertIn("蓝色双马尾的少女是你自己（丰川祥子）", text)
+        self.assertIn("绿色长发的少女是若叶睦，你的同伴", text)
+
     def test_build_self_recognition_single(self):
         _write_char(self.dir, "a", name="若叶睦", self_description="绿色长发的少女")
         text = build_self_recognition(active_packs(self.dir, ["a"]))

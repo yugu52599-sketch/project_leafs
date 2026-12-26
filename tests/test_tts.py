@@ -287,15 +287,33 @@ class TTSManagerRvcTests(unittest.TestCase):
 
     def test_rvc_stop_if_idle(self):
         proc = FakeProc()
+        state = {"ok": False}
+
+        def launcher(s):
+            state["ok"] = True
+            return proc
+
+        m = TTSManager(
+            _settings(tts_provider="rvc"),
+            process_launcher=launcher,
+            health_checker=lambda url: state["ok"],
+        )
+        self.assertTrue(m.ensure_running(timeout=0.05))
+        m.note_activity(now=1000.0)
+        self.assertFalse(m.stop_if_idle(now=1500.0))
+        self.assertTrue(m.stop_if_idle(now=1700.0))
+        self.assertTrue(proc.terminated)
+
+    def test_rvc_ensure_running_timeout_terminates_spawned_proc(self):
+        proc = FakeProc()
         m = TTSManager(
             _settings(tts_provider="rvc"),
             process_launcher=lambda s: proc,
             health_checker=lambda url: False,
         )
         self.assertFalse(m.ensure_running(timeout=0.05))
-        m.note_activity(now=1000.0)
-        self.assertTrue(m.stop_if_idle(now=1700.0))
         self.assertTrue(proc.terminated)
+        self.assertIsNone(m._proc)
 
 
 if __name__ == "__main__":

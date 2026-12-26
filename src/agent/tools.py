@@ -33,6 +33,23 @@ SKIP_DIRS = {
     "build",
 }
 
+# Files the agent must never read/edit through its tools (secrets, runtime state).
+_SENSITIVE_FILE_NAMES = {"providers.json", "bot_commands.jsonl"}
+_SENSITIVE_SUFFIXES = (".pem", ".key", ".pfx", ".p12")
+
+
+def _is_sensitive_path(workspace: Path, target: Path) -> bool:
+    try:
+        rel = Path(target).resolve().relative_to(Path(workspace).resolve())
+    except (OSError, ValueError):
+        return True
+    name = Path(target).name.lower()
+    if name == ".env" or name.startswith(".env."):
+        return True
+    if name in _SENSITIVE_FILE_NAMES or Path(target).suffix.lower() in _SENSITIVE_SUFFIXES:
+        return True
+    return any(part.lower() == "runtime" for part in rel.parts)
+
 
 @dataclass
 class ToolResult:
@@ -210,16 +227,6 @@ TOOL_SPECS: list[dict] = [
     },
 ]
 
-# Same tools converted to the Anthropic tool-definition shape.
-ANTHROPIC_TOOL_SPECS: list[dict] = [
-    {
-        "name": spec["name"],
-        "description": spec["description"],
-        "input_schema": spec["parameters"],
-    }
-    for spec in TOOL_SPECS
-]
-
 
 # ---------------------------------------------------------------------------
 # Individual tool implementations
@@ -229,6 +236,8 @@ ANTHROPIC_TOOL_SPECS: list[dict] = [
 def _read_file(workspace: Path, args: dict) -> ToolResult:
     path_arg = _require(args, "path")
     target = resolve_in_workspace(workspace, str(path_arg))
+    if _is_sensitive_path(workspace, target):
+        return ToolResult(False, "", f"path not allowed: {path_arg}")
     if not target.exists():
         return ToolResult(False, "", f"file not found: {path_arg}")
     if target.is_dir():
@@ -244,6 +253,8 @@ def _write_file(workspace: Path, args: dict) -> ToolResult:
     path_arg = _require(args, "path")
     content = _require(args, "content")
     target = resolve_in_workspace(workspace, str(path_arg))
+    if _is_sensitive_path(workspace, target):
+        return ToolResult(False, "", f"path not allowed: {path_arg}")
     if target.is_dir():
         return ToolResult(False, "", f"is a directory: {path_arg}")
     content_str = content if isinstance(content, str) else str(content)
@@ -261,6 +272,8 @@ def _edit_file(workspace: Path, args: dict) -> ToolResult:
     if old == "":
         return ToolResult(False, "", "old text must not be empty")
     target = resolve_in_workspace(workspace, str(path_arg))
+    if _is_sensitive_path(workspace, target):
+        return ToolResult(False, "", f"path not allowed: {path_arg}")
     if not target.is_file():
         return ToolResult(False, "", f"file not found: {path_arg}")
     text = target.read_text(encoding="utf-8", errors="replace")
@@ -293,6 +306,8 @@ def _grep(workspace: Path, args: dict) -> ToolResult:
         return ToolResult(False, "", f"invalid regex: {exc}")
     ws = Path(workspace).resolve()
     base = resolve_in_workspace(workspace, str(args.get("path") or "."))
+    if _is_sensitive_path(workspace, base):
+        return ToolResult(False, "", f"path not allowed: {args.get('path')}")
     if not base.exists():
         return ToolResult(False, "", f"path not found: {args.get('path')}")
     glob = args.get("glob") or None
@@ -304,7 +319,10 @@ def _grep(workspace: Path, args: dict) -> ToolResult:
         for root, dirs, filenames in os.walk(base):
             dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
             for filename in sorted(filenames):
-                files.append(Path(root) / filename)
+                candidate = Path(root) / filename
+                if _is_sensitive_path(ws, candidate):
+                    continue
+                files.append(candidate)
 
     matches: list[str] = []
     truncated = False
@@ -391,25 +409,69 @@ def _strip_html(text: str) -> str:
     return text.strip()
 
 
+def _web_host_is_private(host: str) -> bool:
+    """True for localhost / private / link-local / non-global addresses (SSRF guard)."""
+    import ipaddress
+    import socket
+
+    h = (host or "").strip().lower().strip("[]").rstrip(".")
+    if not h:
+        return True
+    if h == "localhost" or h.endswith((".local", ".internal", ".localhost")):
+        return True
+    try:
+        return not ipaddress.ip_address(h).is_global
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(h, None)
+    except OSError:
+        return False
+    for info in infos:
+        try:
+            if not ipaddress.ip_address(info[4][0]).is_global:
+                return True
+        except (ValueError, IndexError):
+            continue
+    return False
+
+
 def _web_fetch(workspace: Path, args: dict) -> ToolResult:
+    from urllib.parse import urlparse
+
     url = _require(args, "url")
     if not isinstance(url, str) or not re.match(r"^https?://", url, re.IGNORECASE):
         return ToolResult(False, "", "url must start with http:// or https://")
-    timeout = _to_int(args.get("timeout", 15), 15)
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return ToolResult(False, "", "invalid url")
+    if _web_host_is_private(parsed.hostname):
+        return ToolResult(False, "", "fetch blocked: local/private address not allowed")
+    timeout = max(1, min(60, _to_int(args.get("timeout", 15), 15)))
     try:
         import requests
 
-        response = requests.get(
+        with requests.get(
             url,
             timeout=timeout,
             headers={"User-Agent": "Mozilla/5.0 (ProjectLeaf Agent)"},
-        )
-        response.raise_for_status()
+            stream=True,
+        ) as response:
+            response.raise_for_status()
+            content_type = response.headers.get("Content-Type", "") or ""
+            raw = b""
+            for chunk in response.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                raw += chunk
+                if len(raw) >= 512 * 1024:
+                    raw = raw[: 512 * 1024]
+                    break
+            encoding = getattr(response, "encoding", None) or "utf-8"
+            text = raw.decode(encoding, errors="replace")
     except Exception as exc:  # noqa: BLE001 - network errors become tool errors
         return ToolResult(False, "", f"fetch failed: {type(exc).__name__}: {exc}")
 
-    text = response.text or ""
-    content_type = response.headers.get("Content-Type", "") or ""
     if "html" in content_type.lower() or "<html" in text[:1000].lower():
         text = _strip_html(text)
     return ToolResult(True, _truncate(text))

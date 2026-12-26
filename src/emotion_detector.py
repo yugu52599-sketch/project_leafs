@@ -195,12 +195,14 @@ def detect_emotion(text: str) -> str:
     return "normal"
 
 
-def detect_emotion_for_voice(text: str, voice_mode: str = "mutsumi") -> dict:
+def detect_emotion_for_voice(text: str, voice_mode: str = "mutsumi", emotion_ref_dir: str = "") -> dict:
     """Return the reference audio config dict for the detected emotion.
 
     Args:
-        text: Japanese text to analyze.
-        voice_mode: 'mutsumi' or 'mortis' — selects which voice's ref audio to use.
+        text: Text to analyze.
+        voice_mode: voice id ('mutsumi' / 'mortis' / other character voice id).
+        emotion_ref_dir: optional per-voice ref dir (characters/<id>/emotions/<voice_id>);
+            reference_texts.json is looked up in its parent directory.
 
     Returns:
         {'emotion': str, 'ref_wav': str, 'prompt_text': str, 'prompt_lang': str}
@@ -210,27 +212,37 @@ def detect_emotion_for_voice(text: str, voice_mode: str = "mutsumi") -> dict:
 
     emotion = detect_emotion(text)
 
-    # Load reference texts from the generated JSON
-    ref_json = (
-        Path(__file__).resolve().parent.parent
-        / "characters" / "mutsumi" / "emotions" / "reference_texts.json"
-    )
+    project_root = Path(__file__).resolve().parent.parent
+    if emotion_ref_dir:
+        ref_root = Path(emotion_ref_dir).expanduser()
+        if not ref_root.is_absolute():
+            ref_root = project_root / ref_root
+        ref_json = ref_root.parent / "reference_texts.json"
+    else:
+        ref_json = project_root / "characters" / "mutsumi" / "emotions" / "reference_texts.json"
     try:
         all_refs = json.loads(ref_json.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         all_refs = []
+    if not isinstance(all_refs, list):
+        all_refs = []
+
+    def _matches(char_match, emo_match) -> list[dict]:
+        out = []
+        for r in all_refs:
+            if not isinstance(r, dict):
+                continue
+            if r.get("character") == char_match and r.get("emotion") == emo_match:
+                if r.get("file") and r.get("text") is not None:
+                    if (ref_json.parent / str(r["file"])).is_file():
+                        out.append(r)
+        return out
 
     # Find matching reference for this character + emotion
-    candidates = [
-        r for r in all_refs
-        if r["character"] == voice_mode and r["emotion"] == emotion
-    ]
+    candidates = _matches(voice_mode, emotion)
     if not candidates:
         # Fallback to normal emotion for this character
-        candidates = [
-            r for r in all_refs
-            if r["character"] == voice_mode and r["emotion"] == "normal"
-        ]
+        candidates = _matches(voice_mode, "normal")
     if not candidates:
         # Ultimate fallback: no reference audio for this character, but still
         # report the detected emotion so speakers without ref audio (e.g. RVC

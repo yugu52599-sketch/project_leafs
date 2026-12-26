@@ -36,10 +36,14 @@ def create_client(
     model: str = "",
     system_prompt: str = "",
     reasoning_effort: str | None = None,
+    timeout: int | None = None,
 ) -> ChatClient | AnthropicClient:
     resolved_model = _profile_model(profile, model)
+    extra_kwargs = {"timeout": timeout} if timeout is not None else {}
     if profile.protocol == "anthropic_messages":
-        return AnthropicClient(profile.api_key, profile.base_url, resolved_model, system_prompt)
+        return AnthropicClient(
+            profile.api_key, profile.base_url, resolved_model, system_prompt, **extra_kwargs
+        )
     if reasoning_effort is not None:
         effort = reasoning_effort
     elif isinstance(profile.extra, dict) and "reasoning_effort" in profile.extra:
@@ -47,14 +51,19 @@ def create_client(
     else:
         effort = "none"
     return ChatClient(
-        profile.api_key, profile.base_url, resolved_model, system_prompt, reasoning_effort=effort
+        profile.api_key,
+        profile.base_url,
+        resolved_model,
+        system_prompt,
+        reasoning_effort=effort,
+        **extra_kwargs,
     )
 
 
 def probe_capabilities(profile: ProviderProfile) -> dict[str, bool]:
     caps = {"chat": False, "stream": False, "vision": False, "tools": False}
     try:
-        client = create_client(profile)
+        client = create_client(profile, timeout=15)
     except Exception:
         return caps
     try:

@@ -124,6 +124,39 @@ class ConfigLoadTests(unittest.TestCase):
         self.assertEqual(b.ws_url, "ws://127.0.0.1:3001")
         self.assertIn(b.auto_reply_mode, ("chance", "continuous"))
 
+    def test_invalid_numbers_fall_back_to_defaults(self):
+        s = self._load(
+            {
+                "L2D_WINDOW_WIDTH": "abc",
+                "L2D_WINDOW_HEIGHT": "",
+                "L2D_WINDOW_X": "x",
+                "MEMORY_TURNS": "many",
+                "TTS_IDLE_STOP_SECONDS": "bad",
+                "GROUP_CHAT_TURN_GAP": "oops",
+                "GROUP_CHAT_MAX_ROUNDS": "",
+                "RVC_TIMEOUT": "long",
+            }
+        )
+        self.assertEqual(s.l2d_window_width, 360)
+        self.assertEqual(s.l2d_window_height, 500)
+        self.assertEqual(s.l2d_window_x, -1)
+        self.assertEqual(s.memory_turns, 40)
+        self.assertEqual(s.tts_idle_stop_seconds, 600)
+        self.assertEqual(s.group_chat_turn_gap, 0.8)
+        self.assertEqual(s.group_chat_max_rounds, 6)
+        self.assertEqual(s.rvc_timeout, 120)
+
+    def test_missing_optional_files_and_key_do_not_raise(self):
+        env = dict(BASE_ENV)
+        env.pop("OPENAI_API_KEY")
+        env["L2D_MODEL_PATH"] = "characters/nope/live2d/missing/model.json"
+        env["WORLD_BOOK_PATH"] = "missing_worldbook.json"
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, "load_dotenv"):
+            s = config.load_settings()
+        self.assertEqual(s.openai_api_key, "")
+        self.assertEqual(s.l2d_model_path, "")
+        self.assertEqual(s.world_book_path, "")
+
 
 if __name__ == "__main__":
     unittest.main()

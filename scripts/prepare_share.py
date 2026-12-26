@@ -95,6 +95,21 @@ def build_share(project_root: Path, out_dir: Path) -> list[str]:
     return copied
 
 
+def _unsafe_out_dir(out_dir: Path) -> bool:
+    """Refuse to delete the project root/ancestors, the user's home or a drive root."""
+    try:
+        resolved = out_dir.resolve()
+        project = PROJECT_ROOT.resolve()
+        home = Path.home().resolve()
+    except OSError:
+        return True
+    if resolved == resolved.parent or resolved == home or resolved == project:
+        return True
+    if project.is_relative_to(resolved):
+        return True
+    return resolved.is_relative_to(project)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(PROJECT_ROOT.parent / "project_leaf_share"))
@@ -105,6 +120,9 @@ def main() -> int:
     if out_dir.exists():
         if not args.force:
             print(f"输出目录已存在：{out_dir}（加 --force 覆盖）")
+            return 1
+        if _unsafe_out_dir(out_dir):
+            print(f"拒绝删除不安全的输出目录：{out_dir.resolve()}")
             return 1
         shutil.rmtree(out_dir)
     copied = build_share(PROJECT_ROOT, out_dir)

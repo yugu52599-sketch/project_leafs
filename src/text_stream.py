@@ -100,7 +100,8 @@ class StreamSanitizer:
                     self._mode = "none"
                 return
             if self._mode == "block":
-                if "".join(self._buf[-12:]).lower().endswith(self._block_close):
+                tail = self._block_close and "".join(self._buf[-len(self._block_close):]).lower()
+                if tail and tail.endswith(self._block_close):
                     self._buf = []
                     self._mode = "none"
                 elif len(self._buf) >= self._BLOCK_LIMIT:

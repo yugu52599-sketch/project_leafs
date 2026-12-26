@@ -1,7 +1,9 @@
 import base64
 import io
 from pathlib import Path
+from urllib.parse import urlparse
 
+import numpy as np
 import pyttsx3
 import requests
 import sounddevice as sd
@@ -118,8 +120,13 @@ class GPTSoVITSSpeaker:
         for key in ("audio_path", "wav_path", "output_path"):
             value = data.get(key)
             if isinstance(value, str) and value:
+                # Only a local (trusted) GPT-SoVITS server may point at local files;
+                # a remote server must not be able to make us read arbitrary paths.
+                host = (urlparse(self._url).hostname or "").lower()
+                if host not in ("127.0.0.1", "localhost", "::1"):
+                    continue
                 p = Path(value)
-                if p.exists():
+                if p.exists() and p.is_file():
                     return p.read_bytes()
 
         for key in ("audio_url", "wav_url", "output_url"):
@@ -167,7 +174,19 @@ class GPTSoVITSSpeaker:
         raise RuntimeError(f"GPT-SoVITS 请求失败：{detail}")
 
     def synthesize(self, text: str):
-        """Return (float32 float32 ndarray, sample_rate) for one chunk."""
+        """Return (float32 ndarray, sample_rate); splits long text when configured."""
+        chunks = self._split_text(text) if self._split_text_enabled else [text]
+        if len(chunks) > 1:
+            parts = []
+            sample_rate = 0
+            for chunk in chunks:
+                audio_bytes = self._request_audio(chunk)
+                data, sr = sf.read(io.BytesIO(audio_bytes), dtype="float32")
+                if not sample_rate:
+                    sample_rate = int(sr)
+                parts.append(data)
+            if parts:
+                return np.concatenate(parts, axis=0), sample_rate
         audio_bytes = self._request_audio(text)
         audio_data, sample_rate = sf.read(io.BytesIO(audio_bytes), dtype="float32")
         return audio_data, int(sample_rate)

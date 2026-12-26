@@ -349,10 +349,14 @@ class GroupChatOrchestrator:
         except Exception as exc:  # noqa: BLE001
             print(f"[群聊] {cid} 回复失败：{exc}")
             return ""
+        if stop_event.is_set() or self._stopped:
+            return ""   # interrupted: discard partial/unsent replies
         text = has_other_speaker_line((raw or "").strip(), self._display(cid), self._other_names(cid))
         return text.strip()
 
     def _deliver(self, cid: str, text: str, stop_event) -> None:
+        if stop_event.is_set() or self._stopped:
+            return
         self._transcript.append(cid, text, time.time())
         print(f"[群聊] {self._display(cid)}：{text}")
         if not stop_event.is_set() and not self._stopped:

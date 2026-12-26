@@ -41,7 +41,6 @@ from src.memory_manager import MemoryStore
 from src.memory_ui import MemoryPanel
 from src.providers import (
     PURPOSES,
-    TEMPLATES,
     ProviderProfile,
     ProviderStore,
     new_profile_id,
@@ -682,7 +681,11 @@ class Launcher(QMainWindow):
             box_layout.addWidget(row)
 
         api_key = env.get("OPENAI_API_KEY", "")
-        status_row("大模型", env.get("OPENAI_MODEL", "deepseek-flash"), "可用" if api_key else "未配置", not api_key)
+        provider_store = ProviderStore(PROJECT_ROOT / "runtime" / "providers.json")
+        provider_store.load()
+        active_chat = provider_store.active("chat")
+        has_key = bool(api_key) or bool(active_chat is not None and active_chat.api_key)
+        status_row("大模型", env.get("OPENAI_MODEL", "deepseek-flash"), "可用" if has_key else "未配置", not has_key)
         provider, tts_url = tts_provider_summary(env)
         if provider in ("rvc", "gpt_sovits"):
             host_port = tts_url.split("://")[-1].split(":")
@@ -701,7 +704,7 @@ class Launcher(QMainWindow):
             "已开启" if awareness_on else "已暂停",
             not awareness_on,
         )
-        status_row("屏幕识图", "截图直传主模型", "就绪" if api_key else "未配置", not api_key)
+        status_row("屏幕识图", "截图直传主模型", "就绪" if has_key else "未配置", not has_key)
 
         active = [c.strip() for c in env.get("ACTIVE_CHARACTERS", "mutsumi").split(",") if c.strip()]
         packs = load_characters(PROJECT_ROOT / "characters")
@@ -967,6 +970,7 @@ class Launcher(QMainWindow):
                 pass
 
         def worker() -> None:
+            manager = None
             try:
                 import sounddevice as sd
                 from src.tts_manager import TTSManager
@@ -1007,6 +1011,13 @@ class Launcher(QMainWindow):
                     msg = msg[:140] + "…"
                 print(f"[试听] 失败：{msg}")
                 set_status(f"试听失败：{msg}")
+            finally:
+                # 试听临时拉起的语音服务用完就停，不留孤儿进程
+                if manager is not None:
+                    try:
+                        manager.shutdown()
+                    except Exception:  # noqa: BLE001
+                        pass
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1051,14 +1062,30 @@ class Launcher(QMainWindow):
         from src.llm_factory import probe_capabilities
 
         self._profile_info.setText("正在测试连接…")
-        QApplication.processEvents()
-        caps = probe_capabilities(prof)
-        marks = {k: ("✓" if v else "✗") for k, v in caps.items()}
-        self._profile_info.setText(
-            f"能力：chat {marks['chat']}  stream {marks['stream']}  vision {marks['vision']}  tools {marks['tools']}"
-        )
-        prof.capabilities = caps
-        self._providers.upsert(prof)
+
+        def worker() -> None:
+            try:
+                caps = probe_capabilities(prof)
+            except Exception as exc:  # noqa: BLE001
+                caps = {"chat": False, "stream": False, "vision": False, "tools": False}
+                print(f"[供应商] 测试连接失败：{exc}")
+
+            def apply() -> None:
+                marks = {k: ("✓" if v else "✗") for k, v in caps.items()}
+                self._profile_info.setText(
+                    f"能力：chat {marks['chat']}  stream {marks['stream']}  vision {marks['vision']}  tools {marks['tools']}"
+                )
+                prof.capabilities = caps
+                self._providers.upsert(prof)
+
+            try:
+                from PySide6.QtCore import QTimer
+
+                QTimer.singleShot(0, self, apply)
+            except Exception:  # noqa: BLE001
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _build_memory(self) -> QWidget:
         page, layout = self._page_shell("记忆", "按角色分组的桌面记忆，以及 Bot 群聊记忆。")

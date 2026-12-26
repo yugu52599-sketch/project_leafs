@@ -7,7 +7,6 @@ import random
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from src.bot.image_utils import fetch_image_data_urls
 from src.bot.onebot_parser import ParsedMessage, parse_message

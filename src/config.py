@@ -80,17 +80,26 @@ def _to_bool(value: str) -> bool:
 
 
 def _to_int(value: str, default: int = -1) -> int:
-    raw = value.strip()
+    raw = (value or "").strip()
     if not raw:
         return default
-    return int(raw)
+    try:
+        return int(raw)
+    except ValueError:
+        try:
+            return int(float(raw))
+        except ValueError:
+            return default
 
 
 def _to_float(value: str, default: float = 0.0) -> float:
     raw = (value or "").strip()
     if not raw:
         return default
-    return float(raw)
+    try:
+        return float(raw)
+    except ValueError:
+        return default
 
 
 def _to_list(value: str, default: tuple[str, ...] = ()) -> list[str]:
@@ -144,7 +153,8 @@ def _resolve_role_card_path(raw_path: str, project_root: Path) -> str:
         fallback = _find_in_characters(project_root, role_path.name)
         if fallback:
             return fallback
-        raise ValueError(f"ROLE_CARD_PATH 无效：{role_path}")
+        print(f"[配置] ROLE_CARD_PATH 不存在，已忽略：{role_path}")
+        return ""
     # Empty value means "disabled": do not auto-load local role card files.
     return ""
 
@@ -169,7 +179,10 @@ def _resolve_optional_file_path(raw_path: str, project_root: Path, env_name: str
         moved = project_root / "characters" / "mutsumi" / "live2d" / "338_casual-2023" / "model.json"
         if moved.is_file():
             return str(moved.resolve())
-    raise ValueError(f"{env_name} 无效：{file_path}")
+    # 缺失的可选文件（Live2D 模型、世界书、Bot 角色卡等）不应阻止启动：
+    # 提示后当作未配置处理。
+    print(f"[配置] {env_name} 指向的文件不存在，已忽略：{file_path}")
+    return ""
 
 
 def _load_role_card_text(role_card_path: str) -> str:
@@ -267,11 +280,11 @@ def _compose_system_prompt(
 def load_settings() -> Settings:
     load_dotenv(encoding="utf-8-sig")
     project_root = Path.cwd()
+    # API key may also come from a provider profile in runtime/providers.json;
+    # app.main() verifies one of them is present after loading providers.
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not api_key:
-        raise ValueError("OPENAI_API_KEY 未设置。请复制 .env.example 为 .env 并填写。")
 
-    openai_base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com").strip().rstrip("/")
+    openai_base_url = os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com").strip().rstrip("/")
     role_card_path = _resolve_role_card_path(os.getenv("ROLE_CARD_PATH", "").strip(), project_root)
     preset_json_path = _resolve_preset_json_path(os.getenv("PRESET_JSON_PATH", "").strip(), project_root)
     world_book_path = _resolve_optional_file_path(os.getenv("WORLD_BOOK_PATH", "").strip(), project_root, "WORLD_BOOK_PATH")
@@ -301,7 +314,7 @@ def load_settings() -> Settings:
     return Settings(
         openai_api_key=api_key,
         openai_base_url=openai_base_url,
-        openai_model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip(),
+        openai_model=os.getenv("OPENAI_MODEL", "deepseek-flash").strip(),
         llm_reasoning_effort=(os.getenv("LLM_REASONING_EFFORT", "none").strip().lower() or "none"),
         role_card_path=role_card_path,
         preset_json_path=preset_json_path,
@@ -309,63 +322,63 @@ def load_settings() -> Settings:
         system_prompt=system_prompt,
         enable_desktop_ui=_to_bool(os.getenv("ENABLE_DESKTOP_UI", "true")),
         l2d_model_path=l2d_model_path,
-        l2d_window_width=max(200, int(os.getenv("L2D_WINDOW_WIDTH", "420"))),
-        l2d_window_height=max(200, int(os.getenv("L2D_WINDOW_HEIGHT", "680"))),
-        l2d_window_x=int(os.getenv("L2D_WINDOW_X", "1460")),
-        l2d_window_y=int(os.getenv("L2D_WINDOW_Y", "260")),
+        l2d_window_width=max(200, _to_int(os.getenv("L2D_WINDOW_WIDTH", "360"), 360)),
+        l2d_window_height=max(200, _to_int(os.getenv("L2D_WINDOW_HEIGHT", "500"), 500)),
+        l2d_window_x=_to_int(os.getenv("L2D_WINDOW_X", "-1"), -1),
+        l2d_window_y=_to_int(os.getenv("L2D_WINDOW_Y", "-1"), -1),
         pet_scale=clamp_scale(os.getenv("PET_SCALE", "1.0")),
         tts_enabled=_to_bool(os.getenv("TTS_ENABLED", "true")),
         tts_provider=tts_provider,
         gpt_sovits_url=gpt_sovits_url,
         gpt_sovits_text_lang=os.getenv("GPT_SOVITS_TEXT_LANG", "zh").strip(),
-        gpt_sovits_speed=float(os.getenv("GPT_SOVITS_SPEED", "1.0")),
-        gpt_sovits_timeout=max(10, int(os.getenv("GPT_SOVITS_TIMEOUT", "180"))),
+        gpt_sovits_speed=_to_float(os.getenv("GPT_SOVITS_SPEED", "1.0"), 1.0),
+        gpt_sovits_timeout=max(10, _to_int(os.getenv("GPT_SOVITS_TIMEOUT", "180"), 180)),
         gpt_sovits_split_text=_to_bool(os.getenv("GPT_SOVITS_SPLIT_TEXT", "false")),
         gpt_sovits_api_dir=os.getenv("GPT_SOVITS_API_DIR", "").strip(),
         gpt_sovits_runtime_python=os.getenv("GPT_SOVITS_RUNTIME_PYTHON", "").strip(),
         gpt_sovits_model_pth=os.getenv("GPT_SOVITS_MODEL_PTH", "").strip(),
         gpt_sovits_model_ckpt=os.getenv("GPT_SOVITS_MODEL_CKPT", "").strip(),
         emotion_voice_enabled=_to_bool(os.getenv("EMOTION_VOICE_ENABLED", "true")),
-        tts_idle_stop_seconds=max(0, int(os.getenv("TTS_IDLE_STOP_SECONDS", "600"))),
+        tts_idle_stop_seconds=max(0, _to_int(os.getenv("TTS_IDLE_STOP_SECONDS", "600"), 600)),
         tts_keep_alive=_to_bool(os.getenv("TTS_KEEP_ALIVE", "false")),
         rvc_url=rvc_url,
         rvc_dir=os.getenv("RVC_DIR", "RVC").strip() or "RVC",
         rvc_runtime_python=os.getenv("RVC_RUNTIME_PYTHON", "RVC/.venv/Scripts/python.exe").strip(),
         rvc_device=os.getenv("RVC_DEVICE", "cuda:0").strip() or "cuda:0",
-        rvc_timeout=max(10, int(os.getenv("RVC_TIMEOUT", "120"))),
+        rvc_timeout=max(10, _to_int(os.getenv("RVC_TIMEOUT", "120"), 120)),
         edge_tts_voice=os.getenv("EDGE_TTS_VOICE", "zh-CN-XiaoxiaoNeural").strip(),
         edge_tts_rate=os.getenv("EDGE_TTS_RATE", "+0%").strip() or "+0%",
         edge_tts_pitch=os.getenv("EDGE_TTS_PITCH", "+0Hz").strip() or "+0Hz",
         edge_tts_volume=os.getenv("EDGE_TTS_VOLUME", "+0%").strip() or "+0%",
-        memory_turns=max(0, int(os.getenv("MEMORY_TURNS", "20"))),
-        auto_topic_enabled=_to_bool(os.getenv("AUTO_TOPIC_ENABLED", "false")),
-        auto_topic_interval_seconds=max(15, int(os.getenv("AUTO_TOPIC_INTERVAL_SECONDS", "300"))),
+        memory_turns=max(0, _to_int(os.getenv("MEMORY_TURNS", "40"), 40)),
+        auto_topic_enabled=_to_bool(os.getenv("AUTO_TOPIC_ENABLED", "true")),
+        auto_topic_interval_seconds=max(15, _to_int(os.getenv("AUTO_TOPIC_INTERVAL_SECONDS", "100"), 100)),
         auto_topic_prompt=os.getenv(
             "AUTO_TOPIC_PROMPT",
             "请你在不依赖用户输入的情况下，主动发起一个自然的新话题，保持角色语气，内容简短并有互动感。",
         ).strip(),
         active_characters=_to_list(os.getenv("ACTIVE_CHARACTERS", "mutsumi,sakiko"), ("mutsumi", "sakiko")),
-        max_onscreen_characters=max(1, int(os.getenv("MAX_ONSCREEN_CHARACTERS", "3"))),
-        max_detached_windows=max(0, int(os.getenv("MAX_DETACHED_WINDOWS", "1"))),
+        max_onscreen_characters=max(1, _to_int(os.getenv("MAX_ONSCREEN_CHARACTERS", "3"), 3)),
+        max_detached_windows=max(0, _to_int(os.getenv("MAX_DETACHED_WINDOWS", "1"), 1)),
         group_chime_probability=min(1.0, max(0.0, _to_float(os.getenv("GROUP_CHIME_PROBABILITY", "0.35"), 0.35))),
-        group_max_chime_chain=max(0, int(os.getenv("GROUP_MAX_CHIME_CHAIN", "2"))),
-        group_chat_max_rounds=max(1, int(os.getenv("GROUP_CHAT_MAX_ROUNDS", "6"))),
+        group_max_chime_chain=max(0, _to_int(os.getenv("GROUP_MAX_CHIME_CHAIN", "2"), 2)),
+        group_chat_max_rounds=max(1, _to_int(os.getenv("GROUP_CHAT_MAX_ROUNDS", "6"), 6)),
         group_chat_turn_gap=min(5.0, max(0.0, _to_float(os.getenv("GROUP_CHAT_TURN_GAP", "0.8"), 0.8))),
         group_chat_trigger_keywords=_to_list(
             os.getenv("GROUP_CHAT_TRIGGER_KEYWORDS", "你们聊聊,你们说说话,你们互相聊聊"),
             ("你们聊聊", "你们说说话", "你们互相聊聊"),
         ),
         screen_awareness_enabled=_to_bool(os.getenv("SCREEN_AWARENESS_ENABLED", "true")),
-        screen_awareness_interval_seconds=max(10, int(os.getenv("SCREEN_AWARENESS_INTERVAL_SECONDS", "45"))),
-        screen_awareness_refresh_seconds=max(30, int(os.getenv("SCREEN_AWARENESS_REFRESH_SECONDS", "300"))),
-        screen_awareness_stale_seconds=max(10, int(os.getenv("SCREEN_AWARENESS_STALE_SECONDS", "90"))),
-        screen_awareness_diff_threshold=max(0, int(os.getenv("SCREEN_AWARENESS_DIFF_THRESHOLD", "8"))),
-        screen_awareness_max_history=max(1, int(os.getenv("SCREEN_AWARENESS_MAX_HISTORY", "5"))),
+        screen_awareness_interval_seconds=max(10, _to_int(os.getenv("SCREEN_AWARENESS_INTERVAL_SECONDS", "45"), 45)),
+        screen_awareness_refresh_seconds=max(30, _to_int(os.getenv("SCREEN_AWARENESS_REFRESH_SECONDS", "300"), 300)),
+        screen_awareness_stale_seconds=max(10, _to_int(os.getenv("SCREEN_AWARENESS_STALE_SECONDS", "90"), 90)),
+        screen_awareness_diff_threshold=max(0, _to_int(os.getenv("SCREEN_AWARENESS_DIFF_THRESHOLD", "8"), 8)),
+        screen_awareness_max_history=max(1, _to_int(os.getenv("SCREEN_AWARENESS_MAX_HISTORY", "5"), 5)),
         screen_awareness_pause_fullscreen=_to_bool(os.getenv("SCREEN_AWARENESS_PAUSE_FULLSCREEN", "false")),
         agent_enabled=_to_bool(os.getenv("AGENT_ENABLED", "false")),
-        agent_max_turns=max(1, int(os.getenv("AGENT_MAX_TURNS", "20"))),
+        agent_max_turns=max(1, _to_int(os.getenv("AGENT_MAX_TURNS", "20"), 20)),
         agent_workspace=os.getenv("AGENT_WORKSPACE", "").strip() or str(project_root),
-        agent_max_seconds=max(30, int(os.getenv("AGENT_MAX_SECONDS", "600"))),
+        agent_max_seconds=max(30, _to_int(os.getenv("AGENT_MAX_SECONDS", "600"), 600)),
         agent_require_approval=_to_bool(os.getenv("AGENT_REQUIRE_APPROVAL", "true")),
         agent_trigger_keywords=_to_list(os.getenv("AGENT_TRIGGER_KEYWORDS", "帮我,帮忙干"), ("帮我", "帮忙干")),
     )
@@ -478,68 +491,62 @@ def load_bot_settings() -> BotSettings:
         trigger_reply=_to_bool(
             os.getenv("QQ_BOT_TRIGGER_REPLY", "true")
         ),
-        group_cooldown_seconds=float(
-            os.getenv("QQ_BOT_GROUP_COOLDOWN", "2.0")
-        ),
-        global_requests_per_minute=int(
-            os.getenv("QQ_BOT_GLOBAL_RPM", "30")
-        ),
+        group_cooldown_seconds=max(0.0, _to_float(os.getenv("QQ_BOT_GROUP_COOLDOWN", "2.0"), 2.0)),
+        global_requests_per_minute=max(1, _to_int(os.getenv("QQ_BOT_GLOBAL_RPM", "30"), 30)),
         auto_topic_enabled=_to_bool(
             os.getenv("QQ_BOT_AUTO_TOPIC_ENABLED", "false")
         ),
         auto_topic_interval_seconds=max(
             60,
-            int(os.getenv("QQ_BOT_AUTO_TOPIC_INTERVAL_SECONDS", "300")),
+            _to_int(os.getenv("QQ_BOT_AUTO_TOPIC_INTERVAL_SECONDS", "300"), 300),
         ),
         auto_chime_enabled=_to_bool(
             os.getenv("QQ_BOT_AUTO_CHIME_ENABLED", "false")
         ),
         auto_chime_threshold=max(
             5,
-            int(os.getenv("QQ_BOT_AUTO_CHIME_THRESHOLD", "8")),
+            _to_int(os.getenv("QQ_BOT_AUTO_CHIME_THRESHOLD", "12"), 12),
         ),
         auto_chime_probability=min(
             1.0,
-            max(0.0, float(os.getenv("QQ_BOT_AUTO_CHIME_PROBABILITY", "0.1"))),
+            max(0.0, _to_float(os.getenv("QQ_BOT_AUTO_CHIME_PROBABILITY", "0.5"), 0.5)),
         ),
         auto_reply_enabled=_to_bool(
-            os.getenv("QQ_BOT_AUTO_REPLY_ENABLED", "false")
+            os.getenv("QQ_BOT_AUTO_REPLY_ENABLED", "true")
         ),
         auto_reply_mode=auto_reply_mode,
         auto_reply_probability=min(
             1.0,
-            max(0.0, float(os.getenv("QQ_BOT_AUTO_REPLY_PROBABILITY", "0.5"))),
+            max(0.0, _to_float(os.getenv("QQ_BOT_AUTO_REPLY_PROBABILITY", "0.8"), 0.8)),
         ),
         auto_reply_cooldown_seconds=max(
             0.0,
-            float(os.getenv("QQ_BOT_AUTO_REPLY_COOLDOWN", "25")),
+            _to_float(os.getenv("QQ_BOT_AUTO_REPLY_COOLDOWN", "1"), 1.0),
         ),
-        max_reply_length=int(
-            os.getenv("QQ_BOT_MAX_REPLY_LENGTH", "2000")
-        ),
+        max_reply_length=max(1, _to_int(os.getenv("QQ_BOT_MAX_REPLY_LENGTH", "2000"), 2000)),
         memory_turns=max(
-            0, int(os.getenv("MEMORY_TURNS", "20"))
+            0, _to_int(os.getenv("MEMORY_TURNS", "40"), 40)
         ),
         group_log_size=max(
-            5, int(os.getenv("QQ_BOT_GROUP_LOG_SIZE", "40"))
+            5, _to_int(os.getenv("QQ_BOT_GROUP_LOG_SIZE", "40"), 40)
         ),
         context_messages=max(
-            0, int(os.getenv("QQ_BOT_CONTEXT_MESSAGES", "15"))
+            0, _to_int(os.getenv("QQ_BOT_CONTEXT_MESSAGES", "15"), 15)
         ),
         memory_summary_interval_seconds=max(
             60,
-            int(os.getenv("QQ_BOT_MEMORY_SUMMARY_INTERVAL_SECONDS", "600")),
+            _to_int(os.getenv("QQ_BOT_MEMORY_SUMMARY_INTERVAL_SECONDS", "600"), 600),
         ),
         memory_summary_min_messages=max(
             1,
-            int(os.getenv("QQ_BOT_MEMORY_SUMMARY_MIN_MESSAGES", "20")),
+            _to_int(os.getenv("QQ_BOT_MEMORY_SUMMARY_MIN_MESSAGES", "20"), 20),
         ),
         image_enabled=_to_bool(
             os.getenv("QQ_BOT_IMAGE_ENABLED", "true")
         ),
         image_max_count=min(
             4,
-            max(1, int(os.getenv("QQ_BOT_IMAGE_MAX_COUNT", "2"))),
+            max(1, _to_int(os.getenv("QQ_BOT_IMAGE_MAX_COUNT", "2"), 2)),
         ),
         bot_system_prompt=os.getenv("QQ_BOT_SYSTEM_PROMPT", "").strip(),
         bot_role_card_path=_resolve_optional_file_path(

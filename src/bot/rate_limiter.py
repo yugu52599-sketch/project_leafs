@@ -1,7 +1,6 @@
 """Per-group cooldown + global request rate limiting."""
 
 import time
-from collections import defaultdict
 
 
 class RateLimiter:

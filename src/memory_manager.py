@@ -38,27 +38,34 @@ class MemoryStore:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._entries: list[MemoryEntry] = []
 
-    def load(self) -> None:
+    def _read_entries(self) -> list[MemoryEntry]:
         if not self._path.exists():
-            return
+            return []
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            return
-        self._entries = []
+            return []
+        if not isinstance(raw, list):
+            print(f"[记忆] {self._path} 格式不对（应为 JSON 数组），已忽略。")
+            return []
+        entries: list[MemoryEntry] = []
         for item in raw:
             if not isinstance(item, dict):
                 continue
-            self._entries.append(
+            entries.append(
                 MemoryEntry(
-                    entry_id=item.get("id", ""),
-                    date=item.get("date", ""),
-                    summary=item.get("summary", ""),
-                    enabled=item.get("enabled", True),
+                    entry_id=str(item.get("id", "")),
+                    date=str(item.get("date", "")),
+                    summary=str(item.get("summary", "")),
+                    enabled=bool(item.get("enabled", True)),
                     group_id=str(item.get("group_id", "")),
                     group_name=str(item.get("group_name", "")),
                 )
             )
+        return entries
+
+    def load(self) -> None:
+        self._entries = self._read_entries()
 
     def save(self) -> None:
         payload = [
@@ -72,7 +79,15 @@ class MemoryStore:
             }
             for e in self._entries
         ]
-        self._path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        text = json.dumps(payload, ensure_ascii=False, indent=2)
+        try:
+            import os
+
+            tmp = self._path.with_name(f"{self._path.name}.{os.getpid()}.tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, self._path)
+        except OSError:
+            self._path.write_text(text, encoding="utf-8")
 
     def add(
         self,
@@ -80,6 +95,9 @@ class MemoryStore:
         group_id: str = "",
         group_name: str = "",
     ) -> MemoryEntry:
+        # Reload first so edits made in another process (launcher/memory panel)
+        # since this store was loaded are not overwritten.
+        self._reload_preserving_unsaved()
         now = time.strftime("%Y-%m-%d %H:%M")
         # A plain timestamp collides when several groups are summarized in the
         # same second, which would make delete/toggle affect multiple entries.
@@ -96,7 +114,13 @@ class MemoryStore:
         self.save()
         return entry
 
+    def _reload_preserving_unsaved(self) -> None:
+        disc = self._read_entries()
+        if disc:
+            self._entries = disc
+
     def delete(self, entry_id: str) -> bool:
+        self._reload_preserving_unsaved()
         before = len(self._entries)
         self._entries = [e for e in self._entries if e.id != entry_id]
         if len(self._entries) != before:
@@ -105,6 +129,7 @@ class MemoryStore:
         return False
 
     def toggle(self, entry_id: str) -> bool:
+        self._reload_preserving_unsaved()
         for e in self._entries:
             if e.id == entry_id:
                 e.enabled = not e.enabled
@@ -113,6 +138,7 @@ class MemoryStore:
         return False
 
     def update_summary(self, entry_id: str, new_summary: str) -> bool:
+        self._reload_preserving_unsaved()
         for e in self._entries:
             if e.id == entry_id:
                 e.summary = new_summary

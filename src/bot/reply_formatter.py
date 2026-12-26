@@ -10,8 +10,6 @@ import json
 import re
 import time
 
-import websockets
-
 
 # QQ messages have a practical limit around 4500 bytes (UTF-8).
 # Conservative character limit for Chinese text.
@@ -21,7 +19,13 @@ _MAX_SEGMENT_LEN = 2000
 _SPLIT_CHARS = re.compile(r"[。！？!?\n]")
 
 
+def _escape_cq(text: str) -> str:
+    """Prevent model text from being interpreted as OneBot CQ codes / @all."""
+    return text.replace("&", "&amp;").replace("[", "&#91;").replace("]", "&#93;")
+
+
 def _split_text(text: str, max_len: int = _MAX_SEGMENT_LEN) -> list[str]:
+    max_len = max(1, int(max_len))
     if len(text) <= max_len:
         return [text]
 
@@ -73,12 +77,14 @@ async def send_group_reply(
     True on success, False on failure.
     """
     segments = _split_text(text, max_segment_len)
+    uid = re.sub(r"\D", "", str(user_id or ""))
 
     for i, segment in enumerate(segments):
-        if i == 0 and user_id:
-            message_text = f"[CQ:at,qq={user_id}] {segment}"
+        body = _escape_cq(segment)
+        if i == 0 and uid:
+            message_text = f"[CQ:at,qq={uid}] {body}"
         else:
-            message_text = segment
+            message_text = body
 
         action = {
             "action": "send_group_msg",

@@ -211,7 +211,7 @@ class RVCEngine:
         in_path = self.tmp_dir / f"in_{uuid.uuid4().hex}.wav"
         try:
             in_path.write_bytes(raw_audio)
-            status, result = self._vc.vc_single(
+            result = self._vc.vc_single(
                 int(payload.get("speaker_id", 0) or 0),
                 str(in_path),
                 int(payload.get("pitch", 0) or 0),
@@ -227,9 +227,13 @@ class RVCEngine:
                 in_path.unlink()
             except OSError:
                 pass
-        if not isinstance(result, (tuple, list)) or len(result) != 2 or result[1] is None or result[0] is None:
-            raise RuntimeError(f"RVC 推理失败：{status}")
-        audio, sr = extract_vc_audio(result)
+        # vc_single returns either (audio, sr) or (status, audio, sr) depending on
+        # the RVC version — extract_vc_audio handles both shapes.
+        try:
+            audio, sr = extract_vc_audio(result)
+        except RuntimeError as exc:
+            status = result[0] if isinstance(result, (tuple, list)) and result else ""
+            raise RuntimeError(f"RVC 推理失败：{status or result}") from exc
         return encode_wav_int16(audio, sr)
 
 
@@ -269,6 +273,8 @@ def make_server(host: str, port: int, engine, lock: threading.Lock | None = None
                 return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
+                if length > 32 * 1024 * 1024:
+                    raise ValueError("请求体过大")
                 raw = self.rfile.read(length) if length > 0 else b""
                 try:
                     payload = json.loads(raw.decode("utf-8"))

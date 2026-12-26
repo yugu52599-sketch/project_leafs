@@ -68,6 +68,12 @@ class StreamSanitizerTests(unittest.TestCase):
         s = StreamSanitizer()
         self.assertEqual(s.feed("<think>xx</think>正文"), "正文")
 
+    def test_removes_long_hidden_block_tags(self):
+        # closing tags longer than 12 chars (e.g. </dream_after_thinking>) must match
+        s = StreamSanitizer()
+        out = s.feed("<dream_after_thinking>隐藏的想法</dream_after_thinking>可见正文")
+        self.assertEqual(out, "可见正文")
+
     def test_removes_inline_tags(self):
         s = StreamSanitizer()
         self.assertEqual(s.feed("你好<b>呀</b>"), "你好呀")

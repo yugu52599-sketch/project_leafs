@@ -74,6 +74,34 @@ class CharacterLayoutTests(unittest.TestCase):
         for e in entries:
             self.assertTrue((base / e["file"].replace("\\", "/")).is_file(), e["file"])
 
+    def test_emotion_ref_dir_supports_other_characters(self):
+        import shutil
+        import tempfile
+
+        d = Path(tempfile.mkdtemp())
+        try:
+            base = d / "emotions"
+            (base / "uika" / "excited").mkdir(parents=True)
+            wav = base / "uika" / "excited" / "excited1.wav"
+            wav.write_bytes(b"RIFF0000WAVE")
+            (base / "reference_texts.json").write_text(
+                json.dumps(
+                    [
+                        {"character": "uika", "emotion": "excited", "file": "uika/excited/excited1.wav", "text": "うれしい！"},
+                        {"character": "uika", "emotion": "normal", "file": "uika/normal/n1.wav", "text": "normal"},
+                        {"bad": "entry"},
+                    ],
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            res = detect_emotion_for_voice("ありがとう、うれしい！", "uika", emotion_ref_dir=str(base / "uika"))
+            self.assertEqual(res["emotion"], "excited")
+            self.assertTrue(res["ref_wav"].endswith("excited1.wav"))
+            self.assertEqual(res["prompt_text"], "うれしい！")
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
 
 class MujicaLineupTests(unittest.TestCase):
     NEW_IDS = ("uika", "umiri", "nyamu")

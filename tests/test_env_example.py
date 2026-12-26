@@ -31,6 +31,13 @@ class EnvExampleTests(unittest.TestCase):
         keys = _env_keys(ROOT / ".env.example")
         self.assertFalse(keys & set(REMOVED_KEYS))
 
+    def test_values_match_schema_defaults(self):
+        from src.env_file import EnvFile
+
+        values = EnvFile(ROOT / ".env.example").load()
+        for spec in SCHEMA:
+            self.assertEqual(values.get(spec.key), spec.default, spec.key)
+
 
 if __name__ == "__main__":
     unittest.main()

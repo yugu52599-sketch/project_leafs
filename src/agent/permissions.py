@@ -12,7 +12,6 @@ from src.agent.tools import PathEscapeError, resolve_in_workspace
 
 READ_ONLY_TOOLS = {"read_file", "list_dir", "grep", "web_fetch"}
 WRITE_TOOLS = {"write_file", "edit_file"}
-EXEC_TOOLS = {"run_command"}
 
 _DANGEROUS_SOURCE = [
     # Recursive / forced deletes

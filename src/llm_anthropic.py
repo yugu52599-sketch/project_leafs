@@ -154,8 +154,14 @@ class AnthropicClient:
             "content-type": "application/json",
         }
 
+    def _endpoint(self) -> str:
+        base = self._base_url.rstrip("/")
+        if base.endswith("/v1"):
+            return f"{base}/messages"
+        return f"{base}/v1/messages"
+
     def _post(self, payload: dict, stream: bool = False):
-        url = f"{self._base_url}/v1/messages"
+        url = self._endpoint()
         resp = requests.post(url, headers=self._headers(), json=payload, timeout=self._timeout, stream=stream)
         if not resp.ok:
             detail = ""
@@ -210,21 +216,33 @@ class AnthropicClient:
         payload = self._base_payload(self._build_messages(user_text, image_data_url, history), system_prompt)
         payload["stream"] = True
         resp = self._post(payload, stream=True)
-        for line in resp.iter_lines(decode_unicode=True):
-            if not line or not line.startswith("data: "):
-                continue
-            data_str = line[6:].strip()
-            if data_str == "[DONE]":
-                break
-            try:
-                data = json.loads(data_str)
-                if data.get("type") == "content_block_delta":
-                    delta = data.get("delta", {}) or {}
-                    text = delta.get("text") or ""
-                    if text:
-                        yield text
-            except (json.JSONDecodeError, AttributeError):
-                continue
+        try:
+            resp.encoding = "utf-8"
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            for line in resp.iter_lines(decode_unicode=True):
+                if not line or not line.startswith("data: "):
+                    continue
+                data_str = line[6:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    data = json.loads(data_str)
+                    if data.get("type") == "content_block_delta":
+                        delta = data.get("delta", {}) or {}
+                        text = delta.get("text") or ""
+                        if text:
+                            yield text
+                except (json.JSONDecodeError, AttributeError):
+                    continue
+        finally:
+            close = getattr(resp, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def chat_with_tools(self, messages: list[dict], tools: list[dict]) -> ToolReply:
         payload = self._base_payload(to_anthropic_messages(messages))

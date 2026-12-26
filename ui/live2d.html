@@ -138,6 +138,7 @@
       var ORDER = [];
       var app = null;
       var tickStarted = false;
+      var initGen = 0;         // bumped by initChars; stale async calls bail out
 
       // ── interaction constants (validated in docs/mockups/pet-interaction-mockup.html) ──
       var DRAG_THRESHOLD = 5;
@@ -852,6 +853,7 @@
 
       window.initChars = async function (chars) {
         window.__LEAF_CHARS__ = chars || [];
+        var gen = ++initGen;
         ensureApp();
         connectBridge();
         Object.keys(RT).forEach(function (id) { stopBubbleTimers(id); });
@@ -937,10 +939,20 @@
                 idleMotionGroup: cfg.idleMotion || undefined,
                 autoInteract: false
               });
+              if (gen !== initGen) {
+                // A newer initChars() started while this model was loading: drop it.
+                try { model.destroy(); } catch (e) {}
+                try { slot.remove(); } catch (e) {}
+                return;
+              }
               app.stage.addChild(model);
               model.anchor.set(0.5, 0.5);
             }
           } catch (e) { console.error("load model failed", cid, e); }
+          if (gen !== initGen) {
+            try { slot.remove(); } catch (e) {}
+            return;
+          }
 
           CHARS[cid] = {
             id: cid, meta: cfg, model: model, status: "idle", lip: null,

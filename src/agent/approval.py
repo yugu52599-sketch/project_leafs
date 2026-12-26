@@ -60,6 +60,7 @@ def wait_for_approval(
     *,
     timeout: float = 120.0,
     poll: float = 0.2,
+    cancel_event=None,
 ) -> str:
     request_path = Path(request_path)
     deadline = time.monotonic() + max(0.0, timeout)
@@ -68,6 +69,8 @@ def wait_for_approval(
             decision = read_approval_result(result_path, request_id)
             if decision is not None:
                 return decision
+            if cancel_event is not None and cancel_event.is_set():
+                return "deny"
             time.sleep(poll)
     finally:
         try:

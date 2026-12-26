@@ -44,6 +44,21 @@ class EnvFileTests(unittest.TestCase):
         p = self.dir / "missing.env"
         self.assertEqual(EnvFile(p).load(), {})
 
+    def test_multiline_value_roundtrip_and_dotenv_compatible(self):
+        import io
+
+        from dotenv import dotenv_values
+
+        f = EnvFile(self.path)
+        f.load()
+        text = "第一行\n第二行 \"quoted\" \\ end"
+        f.save({"SYSTEM_PROMPT": text})
+        raw_line = [l for l in self.path.read_text(encoding="utf-8").splitlines() if l.startswith("SYSTEM_PROMPT=")]
+        self.assertEqual(len(raw_line), 1)  # stays on a single line
+        self.assertEqual(EnvFile(self.path).load()["SYSTEM_PROMPT"], text)
+        parsed = dotenv_values(stream=io.StringIO(self.path.read_text(encoding="utf-8")))
+        self.assertEqual(parsed["SYSTEM_PROMPT"], text)
+
 
 if __name__ == "__main__":
     unittest.main()

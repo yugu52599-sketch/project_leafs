@@ -791,7 +791,7 @@ def main() -> None:
     if auto_topic_enabled:
         print(f"自动话题/自动互聊已开启：每 {settings.auto_topic_interval_seconds} 秒尝试一次。")
     if ui_process:
-        print(f"桌面 Live2D UI 已启动: {settings.l2d_model_path}")
+        print(f"桌面 Live2D UI 已启动: {'、'.join(p.name for p in packs)}")
 
     try:
         while not quit_requested:

@@ -304,12 +304,9 @@ def load_settings() -> Settings:
     if gpt_sovits_url and not gpt_sovits_url.lower().startswith(("http://", "https://")):
         gpt_sovits_url = f"http://{gpt_sovits_url}"
     gpt_sovits_url = gpt_sovits_url.rstrip("/")
-    default_l2d_model = "characters/mutsumi/live2d/338_casual-2023/model.json"
-    l2d_model_path = _resolve_optional_file_path(
-        os.getenv("L2D_MODEL_PATH", default_l2d_model).strip(),
-        project_root,
-        "L2D_MODEL_PATH",
-    )
+    # 旧版全局单角色模型路径只作内部兜底；多角色模式用各角色包里的 desktop.live2d.model_path。
+    default_l2d = project_root / "characters" / "mutsumi" / "live2d" / "338_casual-2023" / "model.json"
+    l2d_model_path = str(default_l2d.resolve()) if default_l2d.is_file() else ""
 
     return Settings(
         openai_api_key=api_key,

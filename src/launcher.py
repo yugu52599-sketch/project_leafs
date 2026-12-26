@@ -899,7 +899,11 @@ class Launcher(QMainWindow):
         parts = []
         for purpose in PURPOSES:
             prof = self._providers.active(purpose)
-            parts.append(f"{purpose}: {prof.name if prof else '—'}")
+            if prof is None:
+                parts.append(f"{purpose}: —")
+                continue
+            model = prof.models.get(purpose) or prof.models.get("fast") or prof.models.get("chat") or ""
+            parts.append(f"{purpose}: {prof.name}" + (f" · {model}" if model else ""))
         self._profile_info.setText("   ".join(parts))
 
     def _current_profile(self) -> ProviderProfile | None:

@@ -154,7 +154,8 @@ class ConfigLoadTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, "load_dotenv"):
             s = config.load_settings()
         self.assertEqual(s.openai_api_key, "")
-        self.assertEqual(s.l2d_model_path, "")
+        # L2D_MODEL_PATH 是已移除的旧键：环境变量里的值不再生效
+        self.assertNotIn("nope", s.l2d_model_path)
         self.assertEqual(s.world_book_path, "")
 
 

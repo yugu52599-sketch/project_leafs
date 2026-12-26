@@ -136,12 +136,11 @@ SCHEMA: tuple[FieldSpec, ...] = (
     ),
     # ── 桌面 UI ──
     FieldSpec("ENABLE_DESKTOP_UI", "ui", "显示桌宠", "bool", "true", ""),
-    FieldSpec("L2D_MODEL_PATH", "ui", "Live2D 模型", "path", "characters/mutsumi/live2d/338_casual-2023/model.json", ""),
-    FieldSpec("L2D_WINDOW_WIDTH", "ui", "窗口宽", "int", "360", ""),
+    FieldSpec("L2D_WINDOW_WIDTH", "ui", "窗口宽", "int", "360", "单角色基础宽度；每多同屏一个角色加宽（多角色模型在各角色包里配置）"),
     FieldSpec("L2D_WINDOW_HEIGHT", "ui", "窗口高", "int", "500", ""),
-    FieldSpec("L2D_WINDOW_X", "ui", "窗口 X", "int", "-1", "-1 = 居中"),
-    FieldSpec("L2D_WINDOW_Y", "ui", "窗口 Y", "int", "-1", "-1 = 居中"),
-    FieldSpec("PET_SCALE", "ui", "桌宠大小倍率", "float", "1.0", "0.6–1.8；滚轮/菜单可临时调整"),
+    FieldSpec("L2D_WINDOW_X", "ui", "窗口 X", "int", "-1", "-1 = 居中；仅在还没有保存过窗口位置时生效"),
+    FieldSpec("L2D_WINDOW_Y", "ui", "窗口 Y", "int", "-1", "-1 = 居中；仅在还没有保存过窗口位置时生效"),
+    FieldSpec("PET_SCALE", "ui", "桌宠大小倍率", "float", "1.0", "0.6–1.8；滚轮/菜单可临时调整并记住"),
     # ── 自动话题 ──
     FieldSpec("AUTO_TOPIC_ENABLED", "system", "自动话题 / 自动互聊", "bool", "true", ""),
     FieldSpec("AUTO_TOPIC_INTERVAL_SECONDS", "system", "自动话题间隔 (秒)", "int", "100", ""),
@@ -213,6 +212,8 @@ REMOVED_KEYS: frozenset[str] = frozenset(
         "MORTIS_PROMPT_LANG",
         "MORTIS_PROMPT_TEXT",
         "MORTIS_REF_WAV",
+        # 旧版全局单角色 Live2D 模型路径（现按角色配置在 characters/<id>/character.json 的 desktop.live2d）
+        "L2D_MODEL_PATH",
     }
 )
 

@@ -376,13 +376,16 @@ class OrchestratorTests(unittest.TestCase):
         opener = instructions[0][1]
         follow = instructions[1][1]
         self.assertIn("开场者", opener)
-        self.assertIn("不要提用户", opener)
-        self.assertIn("不要分析用户的电脑屏幕", opener)
+        self.assertIn("他", opener)
+        self.assertIn("不要分析他的电脑屏幕", opener)
         self.assertNotIn(GLANCE_MARKER, opener)
         self.assertIn("不要只补充上一位说的话", follow)
-        self.assertIn("不要提用户", follow)
-        self.assertIn("不要分析用户的电脑屏幕", follow)
+        # 赛博女友/妻子：要常把他挂在嘴边，但不要揪着一个话题不放、也不要分析屏幕
+        self.assertIn("把他挂在嘴边", follow)
+        self.assertIn("别揪着一个话题不放", follow)
+        self.assertIn("不要分析他的电脑屏幕", follow)
         self.assertIn("自然接一句", follow)
+        self.assertNotIn("不要提用户", follow)
         self.assertNotIn(GLANCE_MARKER, follow)
 
     def test_self_chat_occasionally_glances_at_user(self):
@@ -410,7 +413,8 @@ class OrchestratorTests(unittest.TestCase):
         for prev, cur in zip(flags, flags[1:]):
             self.assertFalse(prev and cur)  # never two glance turns in a row
         glance_ins = instructions[flags.index(True)]
-        self.assertIn("瞟一眼用户", glance_ins)
+        self.assertIn("瞟一眼他此刻在做什么", glance_ins)
+        self.assertIn("别细究屏幕上的东西", glance_ins)
         self.assertNotIn("不要提用户", glance_ins)
         self.assertIn("不要只补充上一位说的话", glance_ins)
 

@@ -300,7 +300,7 @@ def main() -> None:
 
     Thread(target=_tts_idle_loop, daemon=True).start()
     transcript = Transcript(max_entries=40)
-    turn_ctx: dict = {"image": None, "replies": [], "primary": primary.id}
+    turn_ctx: dict = {"image": None, "replies": [], "primary": primary.id, "awareness": True}
 
     def pick_speaker(cid: str):
         pack = packs_by_id.get(cid)
@@ -332,9 +332,16 @@ def main() -> None:
 
     def reply_fn(cid: str, transcript_text: str, instruction: str, stop_event) -> str:
         client = clients[cid]
-        awareness_text = awareness.inject_text(time.time()) if settings.screen_awareness_enabled else ""
+        primary_cid = turn_ctx.get("primary") or primary.id
+        # 屏幕感知只给「主回应者」：接话/她们之间的闲聊不应该每句都分析用户的屏幕。
+        awareness_on = (
+            settings.screen_awareness_enabled
+            and turn_ctx.get("awareness", True)
+            and cid == primary_cid
+        )
+        awareness_text = awareness.inject_text(time.time()) if awareness_on else ""
         image = None
-        if turn_ctx.get("image") and cid == (turn_ctx.get("primary") or primary.id):
+        if turn_ctx.get("image") and cid == primary_cid:
             image = turn_ctx["image"]
             turn_ctx["image"] = None
         user_text = build_user_text(
@@ -603,10 +610,13 @@ def main() -> None:
 
     def run_self_chat_worker() -> None:
         chat_ctx["chatting"] = True
+        # 她们之间闲聊时不注入屏幕感知，让她们像人一样互相聊天、发散话题。
+        turn_ctx["awareness"] = False
         push_state()
         try:
             run_worker(lambda stop: orchestrator.start_self_chat(stop))
         finally:
+            turn_ctx["awareness"] = True
             chat_ctx["chatting"] = False
             push_state()
 
@@ -818,6 +828,7 @@ def main() -> None:
 
             turn_ctx["image"] = image_data_url
             turn_ctx["replies"] = []
+            turn_ctx["awareness"] = True
             turn_ctx["primary"] = (
                 user_target
                 if user_target in packs_by_id

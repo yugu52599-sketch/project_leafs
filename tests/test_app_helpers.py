@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from src.app_helpers import parse_input, parse_work_prefix, should_auto_selfchat
@@ -26,6 +27,15 @@ class AppHelpersTests(unittest.TestCase):
         self.assertFalse(should_auto_selfchat(now=80, next_at=90, n_chars=2))
         self.assertFalse(should_auto_selfchat(now=100, next_at=90, n_chars=1))
         self.assertFalse(should_auto_selfchat(now=100, next_at=None, n_chars=2))
+
+
+class GroupChatAwarenessGuardTests(unittest.TestCase):
+    def test_screen_awareness_only_reaches_primary_and_not_self_chat(self):
+        # 她们之间的闲聊不应每句都注入屏幕感知；接话者也不该复述用户屏幕。
+        src = (Path(__file__).resolve().parent.parent / "src" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('turn_ctx["awareness"] = False', src)
+        self.assertIn("cid == primary_cid", src)
+        self.assertIn("awareness_on", src)
 
 
 if __name__ == "__main__":

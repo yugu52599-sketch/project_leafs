@@ -94,6 +94,15 @@ def is_self_chat_trigger(text: str, keywords: list[str]) -> bool:
     return any(k and k.lower() in lower for k in keywords or [])
 
 
+_SELF_CHAT_HINTS = (
+    "可以回应对方，也说说你自己最近在意的事，或者顺势抛出一个新话题",
+    "可以追问对方刚才提到的细节，也可以把话题带到你更想聊的方向",
+    "可以吐槽、反驳或者开个玩笑，不必只是顺着上一位的话补充",
+    "可以分享一件你最近遇到的小事或想法，让话题自然地发散开",
+    "可以接着聊，也可以突然想起别的相关的事，像真朋友聊天那样跳一点也没关系",
+)
+
+
 class GroupChatOrchestrator:
     def __init__(
         self,
@@ -122,6 +131,7 @@ class GroupChatOrchestrator:
         self._rng = rng
         self._sleep = sleep
         self._stopped = False
+        self._hint_i = 0
 
     def stop(self) -> None:
         self._stopped = True
@@ -149,6 +159,23 @@ class GroupChatOrchestrator:
     def _other_names(self, cid: str) -> list[str]:
         return [c.name for c in self._chars if c.id != cid]
 
+    def _pick(self, items):
+        """随机选一个（用注入的 rng，方便测试）。"""
+        items = list(items)
+        if not items:
+            return None
+        idx = int(self._rng() * len(items))
+        return items[min(len(items) - 1, max(0, idx))]
+
+    def _shuffled(self, items) -> list:
+        """用注入的 rng 做 Fisher-Yates 洗牌，返回随机顺序的副本。"""
+        arr = list(items)
+        for i in range(len(arr) - 1, 0, -1):
+            j = int(self._rng() * (i + 1))
+            j = min(i, max(0, j))
+            arr[i], arr[j] = arr[j], arr[i]
+        return arr
+
     def _get_reply(self, cid: str, instruction: str, stop_event) -> str:
         if stop_event.is_set() or self._stopped:
             return ""
@@ -172,8 +199,21 @@ class GroupChatOrchestrator:
     def _chime_instruction(self, last_cid: str) -> str:
         return (
             f"上一条是{self._display(last_cid)}说的。"
-            "可以像真人一样自然接一句，不想说就只回复 [PASS]。"
-            "只输出你自己的台词，不要替别人说话。"
+            "可以像真人一样自然接一句，也可以说说你自己的看法或联想到的事；"
+            "不想说就只回复 [PASS]。"
+            "只输出你自己的台词，不要替别人说话，不要分析或复述用户的屏幕内容。"
+        )
+
+    def _self_chat_instruction(self, last_cid: str) -> str:
+        """她们之间闲聊时的引导：鼓励话题发散，而不是只补充上一位的话。"""
+        hint = _SELF_CHAT_HINTS[self._hint_i % len(_SELF_CHAT_HINTS)]
+        self._hint_i += 1
+        return (
+            f"这是你们之间的自然闲聊，上一条是{self._display(last_cid)}说的。"
+            f"像平时朋友聊天一样，用你自己的角色语气自然接一句：{hint}。"
+            "不要只补充上一位说的话，不要复述或重复前面已经说过的内容，"
+            "不要提用户，也不要分析用户的电脑屏幕。"
+            "不想说就只回复 [PASS]。只输出你自己的台词，不要替别人说话。"
         )
 
     def _chime_loop(self, primary_id: str, stop_event, after_speech: bool = True) -> None:
@@ -181,7 +221,7 @@ class GroupChatOrchestrator:
         if not others or self._max_chain <= 0:
             return
         chain = 0
-        remaining = list(others)
+        remaining = self._shuffled(others)
         last = primary_id
         need_gap = after_speech
         while remaining and chain < self._max_chain and not stop_event.is_set() and not self._stopped:
@@ -199,7 +239,7 @@ class GroupChatOrchestrator:
             chain += 1
             last = c.id
             need_gap = True
-            remaining = [o for o in others if o.id != c.id]
+            remaining = self._shuffled([o for o in others if o.id != c.id])
 
     def handle_user_message(self, text: str, stop_event, target: str | None = None) -> None:
         self._stopped = False
@@ -223,21 +263,27 @@ class GroupChatOrchestrator:
         self._chime_loop(primary, stop_event, after_speech=delivered)
 
     def _next_speakers(self, last_id: str) -> list[CharacterPack]:
-        """Everyone except the last speaker, starting right after them in character order."""
-        ids = [c.id for c in self._chars]
-        if last_id not in ids or len(self._chars) < 2:
-            return [c for c in self._chars if c.id != last_id]
-        start = ids.index(last_id)
-        n = len(self._chars)
-        return [self._chars[(start + 1 + k) % n] for k in range(n - 1)]
+        """Everyone except the last speaker, in random order (no fixed rotation)."""
+        others = [c for c in self._chars if c.id != last_id]
+        order: list[CharacterPack] = []
+        pool = list(others)
+        while pool:
+            c = self._pick(pool)
+            if c is None:
+                break
+            pool.remove(c)
+            order.append(c)
+        return order
 
     def start_self_chat(self, stop_event) -> None:
         self._stopped = False
         if not self._chars or stop_event.is_set():
             return
-        opener = self._chars[0]
+        opener = self._pick(self._chars) or self._chars[0]
         instruction = (
-            "你是这次闲聊的开场者。结合你们所处的情境，自然地开启一个话题，简短口语。"
+            "你是这次闲聊的开场者。像平常朋友聊天那样，随手开启一个自然的话题"
+            "（最近在忙的事、练习或演出的片段、学校、吃的、天气、突然想到的趣事、对某件事的看法……都可以），"
+            "简短口语。不要提用户，也不要分析用户的电脑屏幕。"
             "只输出你自己的台词，不要替别人说话。"
         )
         text = self._get_reply(opener.id, instruction, stop_event)
@@ -249,9 +295,8 @@ class GroupChatOrchestrator:
         spoken = 1
         last = opener.id
         need_gap = True     # audible pause between the opener and the next turn
-        # Take turns: everyone except the last speaker gets a chance; the first one
-        # who speaks becomes the new "last". No random gate here — the next speaker
-        # decides with [PASS], so an explicit 她们聊聊 really is a back-and-forth.
+        # 随机挑下一位（不按固定顺序轮流）；被挑到的人用 [PASS] 表示不接，
+        # 再随机问剩下的人；所有人都 PASS 就自然结束。
         while not stop_event.is_set() and not self._stopped and spoken < self._max_rounds:
             if need_gap:
                 if not self._pause(stop_event):
@@ -261,7 +306,7 @@ class GroupChatOrchestrator:
             for c in self._next_speakers(last):
                 if stop_event.is_set() or self._stopped:
                     break
-                reply = self._get_reply(c.id, self._chime_instruction(last), stop_event)
+                reply = self._get_reply(c.id, self._self_chat_instruction(last), stop_event)
                 if not reply or is_pass_reply(reply):
                     continue
                 self._deliver(c.id, reply, stop_event)

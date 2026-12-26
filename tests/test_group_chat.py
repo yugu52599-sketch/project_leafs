@@ -1,3 +1,4 @@
+import random
 import threading
 import time
 import unittest
@@ -176,19 +177,42 @@ class OrchestratorTests(unittest.TestCase):
             ["mutsumi", "sakiko", "mutsumi", "sakiko", "mutsumi"],
         )
 
-    def test_self_chat_rotates_three_speakers(self):
+    def test_self_chat_three_speakers_random_order(self):
+        # No fixed rotation: with 3 speakers, everyone can be picked next (except
+        # the last speaker), and the same speaker is never repeated back-to-back.
+        chars = _chars() + [CharacterPack(id="c", name="C", aliases=["c"])]
+        for seed in (1, 7, 2):
+            spoken = []
+            orch = GroupChatOrchestrator(
+                chars, Transcript(),
+                lambda cid, t, ins, e: f"{cid} 说点什么",
+                lambda c, t, e: spoken.append((c, t)),
+                chime_probability=1.0, max_chain=2, max_rounds=12,
+                rng=random.Random(seed).random,
+            )
+            orch.start_self_chat(threading.Event())
+            speakers = [c for c, _ in spoken]
+            self.assertEqual(len(speakers), 12, seed)
+            self.assertEqual(set(speakers), {"mutsumi", "sakiko", "c"}, seed)
+            for prev, cur in zip(speakers, speakers[1:]):
+                self.assertNotEqual(prev, cur, seed)
+
+    def test_self_chat_not_round_robin(self):
+        # A scripted rng picks c after sakiko (a round-robin would pick mutsumi).
         chars = _chars() + [CharacterPack(id="c", name="C", aliases=["c"])]
         spoken = []
+        seq = iter([0.0, 0.1, 0.0, 0.6, 0.0, 0.5, 0.0, 0.0])
         orch = GroupChatOrchestrator(
             chars, Transcript(),
-            lambda cid, t, ins, e: f"{cid} 说点什么",
+            lambda cid, t, ins, e: "开场白" if "开场者" in ins else f"{cid} 接话",
             lambda c, t, e: spoken.append((c, t)),
-            chime_probability=1.0, max_chain=2, max_rounds=6, rng=lambda: 0.0,
+            chime_probability=1.0, max_chain=2, max_rounds=4,
+            rng=lambda: next(seq, 0.0),
         )
         orch.start_self_chat(threading.Event())
         self.assertEqual(
             [c for c, _ in spoken],
-            ["mutsumi", "sakiko", "c", "mutsumi", "sakiko", "c"],
+            ["mutsumi", "sakiko", "c", "sakiko"],
         )
 
     def test_self_chat_ends_when_others_pass(self):
@@ -324,10 +348,35 @@ class OrchestratorTests(unittest.TestCase):
             chime_probability=0.0, max_chain=0, max_rounds=4, rng=lambda: 0.99,
         )
         orch.start_self_chat(threading.Event())
-        self.assertEqual(
-            [c for c, _ in spoken],
-            ["mutsumi", "sakiko", "mutsumi", "sakiko"],
+        speakers = [c for c, _ in spoken]
+        self.assertEqual(len(speakers), 4)
+        self.assertEqual(set(speakers), {"mutsumi", "sakiko"})
+        for prev, cur in zip(speakers, speakers[1:]):
+            self.assertNotEqual(prev, cur)
+
+    def test_self_chat_guidance_encourages_new_topics_and_no_screen(self):
+        chars = _chars()
+        instructions = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            instructions.append((cid, instruction))
+            return "开场白" if "开场者" in instruction else f"{cid} 接话"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: None,
+            chime_probability=1.0, max_chain=2, max_rounds=4, rng=lambda: 0.0,
         )
+        orch.start_self_chat(threading.Event())
+        opener = instructions[0][1]
+        follow = instructions[1][1]
+        self.assertIn("开场者", opener)
+        self.assertIn("不要提用户", opener)
+        self.assertIn("不要分析用户的电脑屏幕", opener)
+        self.assertIn("不要只补充上一位说的话", follow)
+        self.assertIn("不要提用户", follow)
+        self.assertIn("不要分析用户的电脑屏幕", follow)
+        self.assertIn("自然接一句", follow)
 
     def test_own_lines_cleaned_of_other_speakers(self):
         chars = _chars()

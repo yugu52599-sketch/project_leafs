@@ -75,5 +75,61 @@ class CharacterLayoutTests(unittest.TestCase):
             self.assertTrue((base / e["file"].replace("\\", "/")).is_file(), e["file"])
 
 
+class MujicaLineupTests(unittest.TestCase):
+    NEW_IDS = ("uika", "umiri", "nyamu")
+
+    def test_new_packs_have_cards_and_gpt_sovits_voice(self):
+        packs = load_characters(CHARS)
+        for cid in self.NEW_IDS:
+            self.assertIn(cid, packs)
+            data = json.loads((CHARS / cid / "character.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["id"], cid)
+            self.assertEqual(data["desktop"]["role_card_path"], f"characters/{cid}/role_card.json")
+            self.assertEqual(data["desktop"]["preset_json_path"], "presets/preset_clean.json")
+            self.assertEqual(data["bot"]["role_card_path"], f"characters/{cid}/role_card_bot.json")
+            voices = voice_configs(packs[cid])
+            self.assertEqual(len(voices), 1)
+            self.assertTrue(voices[0].default)
+            self.assertIsNotNone(voices[0].gpt_sovits)
+            self.assertTrue(
+                voices[0].gpt_sovits["gpt_model_path"].startswith(f"characters/{cid}/tts/{cid}/")
+            )
+            for card in ("role_card.json", "role_card_bot.json"):
+                card_data = json.loads((CHARS / cid / card).read_text(encoding="utf-8"))
+                self.assertEqual(card_data["format"], "role-card-v1")
+                self.assertTrue(card_data["sections"])
+
+    def test_all_new_desktop_cards_center_on_the_user(self):
+        for cid in self.NEW_IDS:
+            card = json.loads((CHARS / cid / "role_card.json").read_text(encoding="utf-8"))
+            sections = {s["title"]: s["content"] for s in card["sections"]}
+            for title in ("核心身份", "原作背景", "性格与行为规则", "说话风格", "与用户的关系", "示例对话", "行为边界与反 OOC"):
+                self.assertIn(title, sections, f"{cid}.{title}")
+            rel = sections["与用户的关系"]
+            self.assertIn("恋人", rel)
+            self.assertIn("用户", rel)
+
+    def test_uika_prioritizes_user_over_sakiko(self):
+        card = json.loads((CHARS / "uika" / "role_card.json").read_text(encoding="utf-8"))
+        sections = {s["title"]: s["content"] for s in card["sections"]}
+        rel = sections["与用户的关系"]
+        self.assertIn("第一位永远是用户", rel)
+        self.assertIn("第二位才是祥子", rel)
+        self.assertIn("小祥", rel)
+        self.assertLess(rel.index("第一位永远是用户"), rel.index("第二位才是祥子"))
+        self.assertIn("用户 ＞ 祥子", sections["行为边界与反 OOC"])
+        bot = json.loads((CHARS / "uika" / "role_card_bot.json").read_text(encoding="utf-8"))
+        bot_rel = {s["title"]: s["content"] for s in bot["sections"]}["与用户的关系"]
+        self.assertIn("最前面", bot_rel)
+        self.assertIn("排在用户之后", bot_rel)
+
+    def test_umiri_and_nyamu_put_user_first(self):
+        for cid, phrase in (("umiri", "排在第一位"), ("nyamu", "排在第一位")):
+            card = json.loads((CHARS / cid / "role_card.json").read_text(encoding="utf-8"))
+            rel = {s["title"]: s["content"] for s in card["sections"]}["与用户的关系"]
+            self.assertIn(phrase, rel, cid)
+            self.assertIn("恋人", rel, cid)
+
+
 if __name__ == "__main__":
     unittest.main()

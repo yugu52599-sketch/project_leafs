@@ -24,13 +24,31 @@ characters/
 │     ├─ mutsumi/{normal,excited,cold,doubt}/
 │     ├─ mortis/{normal,excited,cold,doubt}/
 │     └─ reference_texts.json
-└─ sakiko/                      # 丰川祥子（桌面 + Bot）
+├─ sakiko/                      # 丰川祥子（桌面 + Bot）
+│  ├─ character.json
+│  ├─ role_card.json            # 桌面角色卡（与用户的关系）
+│  ├─ role_card_bot.json        # Bot 群聊角色卡
+│  ├─ tts/sakiko/               # GPT-SoVITS 权重与参考音频
+│  ├─ rvc/                      # RVC 模型 + 索引（放进 sakiko.pth / sakiko.index 即可）
+│  └─ live2d/341_jh_school_winter-2023/
+├─ uika/                        # 三角初华（三角初音 / Doloris；桌面 + Bot）
+│  ├─ character.json
+│  ├─ role_card.json
+│  ├─ role_card_bot.json
+│  └─ tts/uika/                 # GPT-SoVITS 权重与参考音频
+├─ umiri/                       # 八幡海铃（Timoris；桌面 + Bot）
+│  ├─ character.json
+│  ├─ role_card.json
+│  ├─ role_card_bot.json
+│  └─ tts/umiri/
+└─ nyamu/                       # 祐天寺若麦（喵梦 / Amoris；桌面 + Bot）
    ├─ character.json
-   ├─ role_card.json            # 桌面角色卡（与用户的关系）
-   ├─ role_card_bot.json        # Bot 群聊角色卡
-   ├─ rvc/                      # RVC 模型 + 索引（放进 sakiko.pth / sakiko.index 即可）
-   └─ live2d/341_jh_school_winter-2023/
+   ├─ role_card.json
+   ├─ role_card_bot.json
+   └─ tts/nyamu/
 ```
+
+> `uika` / `umiri` / `nyamu` 暂时没有 Live2D 模型与 `emotions/` 情绪参考音频；`voices[].rvc` 预留了 `characters/<id>/rvc/<voice>.pth` 的路径，放入 RVC 模型与索引后即可在启动器里启用。要同屏显示，需在 `.env` 的 `ACTIVE_CHARACTERS`（或启动器「角色」页）里勾选并配置 Live2D 模型。
 
 > 权重与模型文件（`live2d/`、`tts/`）不进 git、不进分享包；`emotions/` 目前只在本地/仓库内使用，分享包会排除。
 

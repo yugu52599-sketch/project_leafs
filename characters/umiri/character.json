@@ -1,0 +1,92 @@
+{
+  "format": "character-v1",
+  "id": "umiri",
+  "name": "八幡海铃",
+  "aliases": [
+    "海铃",
+    "海鈴",
+    "海玲",
+    "小海铃",
+    "八幡海铃",
+    "八幡海鈴",
+    "umiri",
+    "timoris"
+  ],
+  "accent_color": "#335566",
+  "self_description": "黑色中长发的少女",
+  "desktop": {
+    "role_card_path": "characters/umiri/role_card.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "presets/preset_clean.json",
+    "voices": [
+      {
+        "id": "umiri",
+        "display_name": "海铃",
+        "default": true,
+        "trigger_keywords": [],
+        "gpt_sovits": {
+          "gpt_model_path": "characters/umiri/tts/umiri/Mujica_八幡海鈴_v2pp.ckpt",
+          "sovits_model_path": "characters/umiri/tts/umiri/Mujica_八幡海鈴_v2pp.pth",
+          "ref_wav": "characters/umiri/tts/umiri/(A)世界観という意味では、若葉さんが独自のアプローチでの表現に、成功しているのではないでしょうか.wav",
+          "prompt_text": "世界観という意味では、若葉さんが独自のアプローチでの表現に、成功しているのではないでしょうか",
+          "prompt_lang": "ja"
+        },
+        "rvc": {
+          "model_path": "characters/umiri/rvc/umiri.pth",
+          "index_path": "characters/umiri/rvc/umiri.index",
+          "speaker_id": 0,
+          "f0_up_key": 0,
+          "f0_method": "rmvpe",
+          "index_rate": 0.75,
+          "rms_mix_rate": 0.25,
+          "protect": 0.33,
+          "filter_radius": 3,
+          "base_tts": {
+            "voice": "zh-CN-XiaoxiaoNeural",
+            "rate": "-2%",
+            "pitch": "-6Hz",
+            "volume": "+0%"
+          }
+        }
+      }
+    ]
+  },
+  "bot": {
+    "role_card_path": "characters/umiri/role_card_bot.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "",
+    "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。",
+    "trigger_keywords": [
+      "八幡海铃",
+      "八幡海鈴",
+      "海铃",
+      "海鈴",
+      "海玲",
+      "小海铃",
+      "umiri",
+      "timoris",
+      "换海铃",
+      "切海铃",
+      "叫海铃",
+      "海铃出来"
+    ],
+    "switch_notice": "……嗯，我在。今天的时间，我留给你了。",
+    "supports_mortis_voice": false,
+    "force_voice": null,
+    "reply_mode": "dialogue"
+  },
+  "agent": {
+    "role": "companion",
+    "tools": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "list_dir",
+      "grep",
+      "run_command",
+      "web_fetch"
+    ],
+    "model_profile": "",
+    "persona_note": ""
+  }
+}

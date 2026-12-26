@@ -1,16 +1,25 @@
+import json
 import random
+import shutil
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 
 from src.characters import CharacterPack
 from src.group_chat import (
+    DEFAULT_GROUP_CHAT_PROMPTS,
     GLANCE_MARKER,
+    PROMPTS_PATH,
     GroupChatOrchestrator,
     Transcript,
+    find_addressed,
     has_other_speaker_line,
     is_pass_reply,
     is_self_chat_trigger,
+    load_group_chat_prompts,
+    question_listener,
     route_user_message,
 )
 
@@ -376,12 +385,15 @@ class OrchestratorTests(unittest.TestCase):
         opener = instructions[0][1]
         follow = instructions[1][1]
         self.assertIn("开场者", opener)
-        self.assertIn("他", opener)
+        self.assertIn("用户就坐在你们身边", opener)
+        self.assertIn("不要用「他」", opener)
         self.assertIn("不要分析他的电脑屏幕", opener)
         self.assertNotIn(GLANCE_MARKER, opener)
         self.assertIn("不要只补充上一位说的话", follow)
-        # 赛博女友/妻子：要常把他挂在嘴边，但不要揪着一个话题不放、也不要分析屏幕
-        self.assertIn("把他挂在嘴边", follow)
+        # 赛博女友/妻子：把他放在心上、当面称呼「你」，但不揪着一个话题、不分析屏幕
+        self.assertIn("把他放在心上", follow)
+        self.assertIn("不要用「他」", follow)
+        self.assertIn("「你」", follow)
         self.assertIn("别揪着一个话题不放", follow)
         self.assertIn("不要分析他的电脑屏幕", follow)
         self.assertIn("自然接一句", follow)
@@ -413,13 +425,121 @@ class OrchestratorTests(unittest.TestCase):
         for prev, cur in zip(flags, flags[1:]):
             self.assertFalse(prev and cur)  # never two glance turns in a row
         glance_ins = instructions[flags.index(True)]
-        self.assertIn("瞟一眼他此刻在做什么", glance_ins)
+        self.assertIn("看一眼身边的用户此刻在做什么", glance_ins)
         self.assertIn("别细究屏幕上的东西", glance_ins)
+        self.assertIn("当面称呼「你」", glance_ins)
         self.assertNotIn("不要提用户", glance_ins)
         self.assertIn("不要只补充上一位说的话", glance_ins)
 
     def test_self_chat_default_glance_probability_is_middle(self):
         self.assertTrue(0.1 <= GroupChatOrchestrator._DEFAULT_GLANCE_PROBABILITY <= 0.5)
+
+    def test_addressed_character_answers_first(self):
+        # 睦问「祥子，你觉得呢？」→ 下一句必须是祥子回答，不能被别人抢话
+        chars = _chars() + [CharacterPack(id="c", name="C", aliases=["c"])]
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            if "开场者" in instruction:
+                return "祥子，你觉得呢？"
+            if "是在问你" in instruction:
+                return f"回应：{cid}"
+            return f"{cid} 接话"
+
+        seq = iter([0.0])  # opener = mutsumi；之后 rng 0.99 本来会抽到 c，但被点名的 sakiko 优先
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: spoken.append((c, t)),
+            max_rounds=4, glance_probability=0.0, rng=lambda: next(seq, 0.99),
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertEqual([c for c, _ in spoken][:2], ["mutsumi", "sakiko"])
+        self.assertEqual(spoken[1][1], "回应：sakiko")
+
+    def test_personal_question_goes_back_to_previous_speaker(self):
+        # 「你也是这么觉得吗？」没点名 → 回到上一位说话的人
+        chars = _chars() + [CharacterPack(id="c", name="C", aliases=["c"])]
+        spoken = []
+
+        def reply_fn(cid, transcript_text, instruction, stop_event):
+            if "开场者" in instruction:
+                return "今天好安静。"
+            if cid == "sakiko":
+                return "你也是这么觉得吗？"
+            return f"{cid} 接话"
+
+        orch = GroupChatOrchestrator(
+            chars, Transcript(), reply_fn,
+            lambda c, t, e: spoken.append((c, t)),
+            max_rounds=4, glance_probability=0.0, rng=lambda: 0.0,
+        )
+        orch.start_self_chat(threading.Event())
+        self.assertEqual([c for c, _ in spoken][:3], ["mutsumi", "sakiko", "mutsumi"])
+
+
+class AddressedTests(unittest.TestCase):
+    def _chars(self):
+        return _chars() + [CharacterPack(id="uika", name="初华", aliases=["初华", "小初"])]
+
+    def test_find_addressed_by_name(self):
+        chars = self._chars()
+        self.assertEqual(find_addressed("祥子，你觉得呢？", "mutsumi", chars), "sakiko")
+        self.assertEqual(find_addressed("小祥你觉得呢？", "mutsumi", chars), "sakiko")
+        self.assertEqual(find_addressed("我想问问初华怎么看？", "sakiko", chars), "uika")
+        self.assertEqual(find_addressed("祥子觉得呢？", "mutsumi", chars), "sakiko")
+        self.assertIsNone(find_addressed("今天天气真好。", "mutsumi", chars))
+        self.assertIsNone(find_addressed("祥子，今天天气真好。", "mutsumi", chars))
+        self.assertIsNone(find_addressed("你觉得呢？", "mutsumi", chars))
+
+    def test_question_listener_fallback(self):
+        self.assertEqual(question_listener("那你呢？", "mutsumi", "sakiko"), "mutsumi")
+        self.assertIsNone(question_listener("那你呢？", None, "sakiko"))
+        self.assertIsNone(question_listener("今天天气不错。", "mutsumi", "sakiko"))
+
+
+class PromptFileTests(unittest.TestCase):
+    def test_default_prompt_file_loads(self):
+        self.assertTrue(PROMPTS_PATH.is_file())
+        data = load_group_chat_prompts()
+        for key in ("opener", "followup", "addressed", "glance", "chime"):
+            self.assertIsInstance(data[key], str, key)
+            self.assertTrue(data[key].strip(), key)
+        self.assertGreaterEqual(len(data["followup_hints"]), 3)
+        self.assertIn("{name}", data["followup"])
+        self.assertIn("{hint}", data["followup"])
+        self.assertIn("不要用「他」", data["followup"])
+        self.assertIn("别揪着一个话题不放", data["followup"])
+        self.assertIn("瞟一眼", data["glance"])
+        self.assertIn("位于 prompts/group_chat.json", data["note"])
+
+    def test_custom_prompt_file_and_broken_file_fallback(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            p = d / "p.json"
+            p.write_text(
+                json.dumps({"opener": "自定义开场", "followup_hints": ["自定义提示", " "]}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            data = load_group_chat_prompts(p)
+            self.assertEqual(data["opener"], "自定义开场")
+            self.assertEqual(data["followup_hints"], ["自定义提示"])
+            self.assertEqual(data["followup"], DEFAULT_GROUP_CHAT_PROMPTS["followup"])
+
+            seen = []
+            orch = GroupChatOrchestrator(
+                _chars(), Transcript(),
+                lambda cid, t, ins, e: (seen.append(ins) or "开场白"),
+                lambda c, t, e: None,
+                prompts_path=p, rng=lambda: 0.0,
+            )
+            orch.start_self_chat(threading.Event())
+            self.assertEqual(seen[0], "自定义开场")
+
+            p.write_text("{bad json", encoding="utf-8")
+            data2 = load_group_chat_prompts(p)
+            self.assertEqual(data2["opener"], DEFAULT_GROUP_CHAT_PROMPTS["opener"])
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
     def test_own_lines_cleaned_of_other_speakers(self):
         chars = _chars()

@@ -8,7 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -825,6 +826,14 @@ class Launcher(QMainWindow):
         self._mark_dirty()
         self._refresh_characters()
 
+    def _on_open_group_prompts(self) -> None:
+        path = PROJECT_ROOT / "prompts" / "group_chat.json"
+        if not path.is_file():
+            self._status_label.setText(f"找不到提示词文件：{path}")
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            self._status_label.setText(f"无法用默认程序打开，请手动打开：{path}")
+
     def _build_brain(self) -> QWidget:
         page = QWidget()
         page.setObjectName("page")
@@ -844,6 +853,19 @@ class Launcher(QMainWindow):
             form = _build_form(rows)
             form.setMaximumHeight(250)
             v.addWidget(form)
+            if group == "group":
+                hint_line = QHBoxLayout()
+                prompt_hint = QLabel(
+                    "群聊提示词（「她们聊聊」/接话的指令）在 prompts/group_chat.json，"
+                    "可直接用文本编辑器修改，保存后重启桌面版生效。"
+                )
+                prompt_hint.setProperty("role", "muted")
+                prompt_hint.setWordWrap(True)
+                hint_line.addWidget(prompt_hint, 1)
+                open_btn = QPushButton("打开提示词文件")
+                open_btn.clicked.connect(self._on_open_group_prompts)
+                hint_line.addWidget(open_btn)
+                v.addLayout(hint_line)
         # providers panel
         t = QLabel("供应商（API profiles）")
         t.setProperty("role", "title")

@@ -38,6 +38,7 @@ class PrepareShareTests(unittest.TestCase):
         self._write("README.md", "# readme")
         self._write(".env.example", "OPENAI_API_KEY=")
         self._write("presets/preset_clean.json", "{}")
+        self._write("prompts/group_chat.json", "{}")
 
         copied = build_share(self.root, self.out)
 
@@ -45,6 +46,7 @@ class PrepareShareTests(unittest.TestCase):
         self.assertTrue((self.out / "characters" / "mutsumi" / "character.json").exists())
         self.assertTrue((self.out / "requirements.txt").exists())
         self.assertTrue((self.out / "presets" / "preset_clean.json").exists())
+        self.assertTrue((self.out / "prompts" / "group_chat.json").exists())
         for bad in (
             ".env",
             "runtime",

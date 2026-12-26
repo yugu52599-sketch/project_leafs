@@ -103,6 +103,10 @@ TTS_IDLE_STOP_SECONDS=600          # 闲置自动停 TTS 服务；0=不停
 # 切回 GPT-SoVITS 时：TTS_PROVIDER=gpt_sovits + GPT_SOVITS_URL / API_DIR / RUNTIME_PYTHON / MODEL_PTH / MODEL_CKPT
 # 桌宠大小：PET_SCALE=1.0（0.6–1.8；滚轮/菜单调整后记在 runtime/pet_window.json）
 
+# 群聊提示词（「她们聊聊」的开场/接话/点名回答/瞟一眼屏幕、接话等指令）都在
+# prompts/group_chat.json，可直接用文本编辑器修改，保存后重启桌面版生效；
+# 启动器「大脑」页的「角色互聊」下方也有「打开提示词文件」按钮。
+
 # Agent（默认关闭）
 AGENT_ENABLED=false
 AGENT_REQUIRE_APPROVAL=true

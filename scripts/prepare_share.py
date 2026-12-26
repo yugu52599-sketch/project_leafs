@@ -39,7 +39,7 @@ EXCLUDE_GLOBS = (
     "*.moc3",
 )
 
-WHITELIST_DIRS = ("src", "ui", "scripts", "characters", "presets", "tests")
+WHITELIST_DIRS = ("src", "ui", "scripts", "characters", "presets", "prompts", "tests")
 WHITELIST_FILES = (
     "requirements.txt",
     ".env.example",

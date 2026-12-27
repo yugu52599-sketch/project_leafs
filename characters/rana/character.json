@@ -1,0 +1,99 @@
+{
+  "format": "character-v1",
+  "id": "rana",
+  "name": "要乐奈",
+  "aliases": [
+    "乐奈",
+    "要乐奈",
+    "要楽奈",
+    "小乐奈",
+    "rana"
+  ],
+  "accent_color": "#9CCB5B",
+  "self_description": "银色短发、异色瞳的少女",
+  "desktop": {
+    "role_card_path": "characters/rana/role_card.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "presets/preset_clean.json",
+    "live2d": {
+      "model_path": "characters/rana/live2d/038_casual-2023/index.json",
+      "idle_motion": "idle01",
+      "expressions": {
+        "rana": {
+          "normal": "idle01",
+          "excited": "smile02",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      },
+      "motions": {
+        "rana": {
+          "normal": "idle01",
+          "excited": "smile02",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      }
+    },
+    "voices": [
+      {
+        "id": "rana",
+        "display_name": "乐奈",
+        "default": true,
+        "trigger_keywords": [],
+        "rvc": {
+          "model_path": "characters/rana/rvc/rana.pth",
+          "index_path": "characters/rana/rvc/rana.index",
+          "speaker_id": 0,
+          "f0_up_key": 0,
+          "f0_method": "rmvpe",
+          "index_rate": 0.75,
+          "rms_mix_rate": 0.25,
+          "protect": 0.33,
+          "filter_radius": 3,
+          "base_tts": {
+            "voice": "zh-CN-XiaoyiNeural",
+            "rate": "+0%",
+            "pitch": "+0Hz",
+            "volume": "+0%"
+          }
+        }
+      }
+    ]
+  },
+  "bot": {
+    "role_card_path": "characters/rana/role_card_bot.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "",
+    "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。",
+    "trigger_keywords": [
+      "要乐奈",
+      "乐奈",
+      "要楽奈",
+      "小乐奈",
+      "rana",
+      "换乐奈",
+      "切乐奈",
+      "叫乐奈",
+      "乐奈出来"
+    ],
+    "switch_notice": "……嗯。我在这里。",
+    "supports_mortis_voice": false,
+    "force_voice": null,
+    "reply_mode": "dialogue"
+  },
+  "agent": {
+    "role": "companion",
+    "tools": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "list_dir",
+      "grep",
+      "run_command",
+      "web_fetch"
+    ],
+    "model_profile": "",
+    "persona_note": ""
+  }
+}

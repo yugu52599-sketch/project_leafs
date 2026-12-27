@@ -76,7 +76,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# 3. 合并仓库中的语音权重分片（.pth / .ckpt 以 *.partNNN 保存）
+# 3. 合并仓库中的语音权重分片并校验（.pth / .ckpt 以 *.partNNN 保存）
 .\.venv\Scripts\python.exe scripts\voice_model_chunks.py restore
 
 # 4. 配置（复制模板后填写，或用图形化启动器）

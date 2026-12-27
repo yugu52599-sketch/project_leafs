@@ -1,0 +1,90 @@
+{
+  "format": "tts-chunks-v1",
+  "chunk_mb": 90,
+  "files": [
+    {
+      "path": "characters/mana/tts/mana/純田真奈_v2pp.ckpt",
+      "size": 155312893,
+      "sha256": "5b49c9aa70b6b424bd93779e45c01b06f70f2964db4fc5499dba10176a90feff",
+      "parts": 2
+    },
+    {
+      "path": "characters/mana/tts/mana/純田真奈_v2pp.pth",
+      "size": 172764966,
+      "sha256": "2efb7b155a689ac77c231b31c4879c3f207bc2ae6a5ebaca048c533a84ff5642",
+      "parts": 2
+    },
+    {
+      "path": "characters/mutsumi/tts/mortis/Mujica_Mortis_v2pp.ckpt",
+      "size": 155312893,
+      "sha256": "9778e6a9fb1e4ee2559ece5d4bb48e4eba4e748293558d69a175a46be8aeb4a2",
+      "parts": 2
+    },
+    {
+      "path": "characters/mutsumi/tts/mortis/Mujica_Mortis_v2pp.pth",
+      "size": 172764966,
+      "sha256": "0e920471f8ecba27df43fd270fe386a8ba9966f3c8154eb53656a8fd9d30433b",
+      "parts": 2
+    },
+    {
+      "path": "characters/mutsumi/tts/mutsumi/Mujica_若葉睦_v2pp.ckpt",
+      "size": 155312594,
+      "sha256": "f62e3daf2519bf0475125d61e6fc964e0505458e7f277dc90a59492f8b234295",
+      "parts": 2
+    },
+    {
+      "path": "characters/mutsumi/tts/mutsumi/Mujica_若葉睦_v2pp.pth",
+      "size": 172764966,
+      "sha256": "7cc9121ddc34aaddcc2681efdf29a3469ee9acdb7bbc3ce089bdbf2635032e21",
+      "parts": 2
+    },
+    {
+      "path": "characters/nyamu/tts/nyamu/Mujica_祐天寺若麥_乖猫_v2pp.ckpt",
+      "size": 155312893,
+      "sha256": "56d2a75dff4f4595dc8f9792cfeaa6a10b4d01fd08952ff28ebddc3786689c88",
+      "parts": 2
+    },
+    {
+      "path": "characters/nyamu/tts/nyamu/Mujica_祐天寺若麥_乖猫_v2pp.pth",
+      "size": 172764966,
+      "sha256": "47abc61f46996dee5650595d016ef1e575e9fbda935173d4d164af584630220f",
+      "parts": 2
+    },
+    {
+      "path": "characters/sakiko/tts/sakiko/Mujica_豊川祥子_白_v2pp.ckpt",
+      "size": 155312295,
+      "sha256": "f22c0980a22c4327e4c759b65c081db1dd0cf202a13779cacd86228ce3572641",
+      "parts": 2
+    },
+    {
+      "path": "characters/sakiko/tts/sakiko/Mujica_豊川祥子_白_v2pp.pth",
+      "size": 172764966,
+      "sha256": "4099d9833a767d8eb11f0cc06185da1ce6c2c3605cb4930566e575e5da3de3fe",
+      "parts": 2
+    },
+    {
+      "path": "characters/uika/tts/uika/Mujica_三角初華_v2pp.ckpt",
+      "size": 155312893,
+      "sha256": "b95f7ce1ff74200aa88ec07e60d5ce74d58914dfbbfa50f021d385764fd6bdce",
+      "parts": 2
+    },
+    {
+      "path": "characters/uika/tts/uika/Mujica_三角初華_v2pp.pth",
+      "size": 172764966,
+      "sha256": "2a1d25a813a065533c41bee6e256fcd5a02e320c5967ce05c12b6f2800a10566",
+      "parts": 2
+    },
+    {
+      "path": "characters/umiri/tts/umiri/Mujica_八幡海鈴_v2pp.ckpt",
+      "size": 155312893,
+      "sha256": "f69923ecb1855e6ec98e1be1871e783e781ec06a8f73610bbb1c6ee69faf7609",
+      "parts": 2
+    },
+    {
+      "path": "characters/umiri/tts/umiri/Mujica_八幡海鈴_v2pp.pth",
+      "size": 172764966,
+      "sha256": "305b7e9a48b19da09648510ba0554f06f8af83a3849d6447f50ebf4151a53d67",
+      "parts": 2
+    }
+  ]
+}

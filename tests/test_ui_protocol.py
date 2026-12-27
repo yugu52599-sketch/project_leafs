@@ -15,7 +15,7 @@ class PillButtonsTests(unittest.TestCase):
     def test_single_character_disables_group_chat(self):
         self.assertEqual(
             p.pill_buttons(chatting=False, char_count=1),
-            [("text_input", True), ("agent", True), ("group_chat", False), ("menu", True)],
+            [("text_input", True), ("agent", True), ("group_chat", False), ("console", True), ("menu", True)],
         )
 
     def test_two_characters_enable_group_chat(self):

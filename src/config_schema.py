@@ -32,6 +32,7 @@ SCHEMA: tuple[FieldSpec, ...] = (
         ("none", "low", "medium", "high"),
     ),
     FieldSpec("SYSTEM_PROMPT", "system", "默认系统提示", "text", "你是一个简洁、可靠的中文语音助手。", ""),
+    FieldSpec("NSFW_MODE", "system", "NSFW 角色扮演", "bool", "true", "允许并主动迎合露骨的浪漫/性内容；关闭后恢复原来的克制边界（重启生效）"),
     FieldSpec("MEMORY_TURNS", "system", "记忆轮数", "int", "40", "带入上下文的历史轮数"),
     # ── 屏幕感知 ──
     FieldSpec("SCREEN_AWARENESS_ENABLED", "screen", "持续屏幕感知", "bool", "true", "后台知道用户在做什么"),
@@ -151,7 +152,6 @@ SCHEMA: tuple[FieldSpec, ...] = (
     FieldSpec("AGENT_WORKSPACE", "agent", "工作目录", "path", "", "留空 = 项目根目录"),
     FieldSpec("AGENT_MAX_SECONDS", "agent", "单任务时长上限 (秒)", "int", "600", ""),
     FieldSpec("AGENT_REQUIRE_APPROVAL", "agent", "写入/命令需审批", "bool", "true", ""),
-    FieldSpec("AGENT_TRIGGER_KEYWORDS", "agent", "工作触发词", "str", "帮我,帮忙干", "逗号分隔"),
     # ── QQ Bot ──
     FieldSpec("QQ_BOT_WS_URL", "bot", "WebSocket 地址", "str", "ws://127.0.0.1:3001", ""),
     FieldSpec("QQ_BOT_HTTP_URL", "bot", "HTTP 地址", "str", "http://127.0.0.1:3000", ""),
@@ -214,6 +214,8 @@ REMOVED_KEYS: frozenset[str] = frozenset(
         "MORTIS_REF_WAV",
         # 旧版全局单角色 Live2D 模型路径（现按角色配置在 characters/<id>/character.json 的 desktop.live2d）
         "L2D_MODEL_PATH",
+        # 旧版：聊天文本命中关键词就拦截并提示 /w；现仅桌宠「帮忙」按钮可唤起 Agent。
+        "AGENT_TRIGGER_KEYWORDS",
     }
 )
 

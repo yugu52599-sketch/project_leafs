@@ -135,6 +135,12 @@ class ControllerBubbleTests(unittest.TestCase):
         self.c._handle_action("text_input", "sakiko")
         self.assertIn('window.focusLive2DInput("sakiko");', "\n".join(self.win.scripts))
 
+    def test_agent_action_arms_and_focuses_task_input(self):
+        self.c._handle_action("agent", "sakiko")
+        self.assertIn('window.focusLive2DAgentInput("sakiko");', "\n".join(self.win.scripts))
+        lines = self.c._command_path.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(json.loads(lines[-1])["type"], "work_mode_on")
+
     def test_submit_text_bridge_appends_text_command(self):
         self.c._on_text_submitted("sakiko", "  晚上好。 ")
         lines = self.c._command_path.read_text(encoding="utf-8").splitlines()

@@ -2,7 +2,6 @@ from pathlib import Path
 from queue import Empty, Queue
 import json
 import subprocess
-import sys
 import threading
 from threading import Thread
 import time
@@ -14,7 +13,7 @@ from src.agent.loop import AgentLoop
 from src.agent.permissions import PermissionGate
 from src.agent.subagent import _role_text, make_dispatch_tool
 from src.agent.tools import TOOL_SPECS
-from src.app_helpers import parse_input, should_auto_selfchat
+from src.app_helpers import parse_input, route_user_input, should_auto_selfchat
 from src.characters import (
     active_packs,
     build_self_recognition,
@@ -34,6 +33,7 @@ from src.group_chat import (
 from src.llm_client import ChatClient
 from src.llm_factory import create_client
 from src.memory_manager import MemoryStore, generate_summary
+from src.nsfw_prompt import finalize_system_prompt
 from src.personality import (
     detect_voice_request,
     extract_visible_reply,
@@ -48,6 +48,7 @@ from src.session_store import SessionStore
 from src.tts_engine import create_speaker
 from src.tts_manager import TTSManager
 from src.voice_pipeline import VoicePipeline
+from src.win_launch import notify_error, spawn_python
 
 
 _SCREEN_REQUEST_KEYWORDS = [
@@ -65,8 +66,7 @@ def _asks_screen(user_text: str) -> bool:
 def _start_desktop_ui(settings, state_path: Path, command_path: Path, chars_json: str = "") -> subprocess.Popen | None:
     if not settings.enable_desktop_ui:
         return None
-    cmd = [
-        sys.executable,
+    args = [
         "-m",
         "src.desktop_ui",
         "--model",
@@ -89,9 +89,9 @@ def _start_desktop_ui(settings, state_path: Path, command_path: Path, chars_json
         str(settings.max_detached_windows),
     ]
     if chars_json:
-        cmd.extend(["--characters", chars_json])
+        args.extend(["--characters", chars_json])
     try:
-        return subprocess.Popen(cmd, cwd=Path.cwd())
+        return spawn_python(args, "desktop_ui.log", cwd=Path.cwd())
     except OSError as exc:
         print(f"[桌面UI错误] 启动失败：{exc}")
         return None
@@ -209,14 +209,15 @@ def main() -> None:
     providers.ensure_from_env(raw_settings.openai_api_key, raw_settings.openai_base_url, raw_settings.openai_model)
     chat_profile = providers.active("chat")
     if not raw_settings.openai_api_key and (chat_profile is None or not chat_profile.api_key):
-        print(
-            "[配置] 未配置 API Key：请在 .env 的 OPENAI_API_KEY 或启动器「大脑 → 供应商」里填写后重试。"
+        notify_error(
+            "配置",
+            "未配置 API Key：请在 .env 的 OPENAI_API_KEY 或启动器「大脑 → 供应商」里填写后重试。",
         )
         return
 
     packs = active_packs(Path("characters"), raw_settings.active_characters)
     if not packs:
-        print("[角色] 没有可用的角色包（characters/<id>/character.json）。")
+        notify_error("角色", "没有可用的角色包（characters/<id>/character.json）。")
         return
     cap = raw_settings.max_onscreen_characters
     if len(packs) > cap:
@@ -248,7 +249,8 @@ def main() -> None:
             sp = char_settings[p.id].system_prompt
             ctx = memories[p.id].enabled_context()
             if ctx:
-                sp = sp + "\n\n" + ctx
+                # Keep the NSFW override last: memory goes before it, not after.
+                sp = finalize_system_prompt(sp + "\n\n" + ctx)
             if chat_profile is not None:
                 model = chat_profile.models.get("chat") or settings.openai_model
                 out[p.id] = create_client(
@@ -270,6 +272,7 @@ def main() -> None:
 
     ui_state_path = runtime_dir / "desktop_ui_state.json"
     ui_command_path = runtime_dir / "desktop_ui_commands.jsonl"
+    heartbeat_path = runtime_dir / "app_heartbeat"
     ui_command_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         ui_command_path.write_text("", encoding="utf-8")
@@ -548,6 +551,20 @@ def main() -> None:
         except Empty:
             return None
 
+    _last_heartbeat = 0.0
+
+    def touch_heartbeat(force: bool = False) -> None:
+        """Mark the app as alive for the desktop UI console panel (every ~3s)."""
+        nonlocal _last_heartbeat
+        now = time.monotonic()
+        if not force and now - _last_heartbeat < 3.0:
+            return
+        _last_heartbeat = now
+        try:
+            heartbeat_path.write_text(str(int(time.time())), encoding="utf-8")
+        except OSError:
+            pass
+
     def toggle_awareness() -> None:
         if awareness_loop is None:
             return
@@ -569,6 +586,31 @@ def main() -> None:
     pending_work = ""
     pending_selfchat = False
     quit_requested = False
+    agent_mode = {"armed": False}
+
+    def _arm_agent() -> None:
+        """Arm agent mode from the desktop 「帮忙」 button; the next input is the task."""
+        if not settings.agent_enabled:
+            print("[Agent] 工作模式未启用（启动器 → 大脑 → Agent → 启用 Agent 工作模式）。")
+            return
+        agent_mode["armed"] = True
+        print("[Agent] 已就绪：请直接在输入框写下想让她帮忙做的事。")
+
+    def _route_user_input(text: str, target: str = "") -> bool:
+        """Send one text input to agent (when armed) or normal chat."""
+        nonlocal pending_text, pending_target, pending_work
+        kind, payload = route_user_input(
+            text, armed=agent_mode["armed"], agent_enabled=settings.agent_enabled
+        )
+        if kind == "ignore":
+            return False
+        if kind == "work":
+            agent_mode["armed"] = False
+            pending_work = payload
+            return True
+        pending_text = payload
+        pending_target = target
+        return True
 
     # ── Agent work mode helpers ──
     approval_req_path = runtime_dir / "agent_approval.json"
@@ -712,12 +754,6 @@ def main() -> None:
             chat_ctx["chatting"] = False
             push_state()
 
-    def _is_work_intent(text: str) -> bool:
-        if not settings.agent_enabled:
-            return False
-        lower = (text or "").lower()
-        return any(kw and kw.lower() in lower for kw in settings.agent_trigger_keywords)
-
     def run_worker(worker_fn) -> bool:
         """Run a chat turn in a worker thread; poll for interrupt/new text meanwhile."""
         nonlocal pending_text, pending_target, pending_work, pending_selfchat, quit_requested
@@ -726,6 +762,7 @@ def main() -> None:
         th = Thread(target=worker_fn, args=(stop_event,), daemon=True)
         th.start()
         while th.is_alive():
+            touch_heartbeat()
             cmd = _next_ui_command()
             if cmd is not None:
                 ctype = str(cmd.get("type", "")).lower()
@@ -739,8 +776,7 @@ def main() -> None:
                         stop_event.set()
                         sd.stop()
                         orchestrator.stop()
-                        pending_text = txt
-                        pending_target = str(cmd.get("target") or "")
+                        _route_user_input(txt, str(cmd.get("target") or ""))
                 elif ctype == "group_chat_start":
                     stop_event.set()
                     sd.stop()
@@ -756,12 +792,26 @@ def main() -> None:
                     stop_event.set()
                     sd.stop()
                     orchestrator.stop()
-                    pending_work = "（右键开启的工作请求）"
+                    _arm_agent()
                 elif ctype == "quit":
                     stop_event.set()
                     sd.stop()
                     orchestrator.stop()
                     quit_requested = True
+                elif ctype == "console_input":
+                    raw = str(cmd.get("text", "")).strip()
+                    if raw:
+                        kind, payload = parse_input(raw, settings)
+                        if kind == "quit":
+                            stop_event.set()
+                            sd.stop()
+                            orchestrator.stop()
+                            quit_requested = True
+                        elif kind == "text" and payload:
+                            stop_event.set()
+                            sd.stop()
+                            orchestrator.stop()
+                            _route_user_input(payload, "")
             raw = _console_input(timeout=0.1)
             if raw is not None:
                 kind, payload = parse_input(raw, settings)
@@ -774,36 +824,28 @@ def main() -> None:
                     stop_event.set()
                     sd.stop()
                     orchestrator.stop()
-                    pending_text = payload
-                    pending_target = ""
-                elif kind == "work" and payload:
-                    stop_event.set()
-                    sd.stop()
-                    orchestrator.stop()
-                    pending_work = payload
+                    _route_user_input(payload, "")
         th.join(timeout=3.0)
         return stop_event.is_set()
 
     print("语音助手已启动（多角色群聊模式）。")
     print(f"同屏角色: {'、'.join(p.name for p in packs)}（主角色: {primary.name}）")
     print(f"语音播报开关: {'开启' if settings.tts_enabled else '关闭'}（{settings.tts_provider}）")
-    print("控制台直接输入文字回车发送；桌宠：左键点击角色或右键 → 打字输入；/w 任务 = 工作模式；q 退出。")
+    print("控制台直接输入文字回车发送；桌宠：悬停点「打字」输入；点「帮忙」后再输入任务 = Agent；q 退出。")
     if auto_topic_enabled:
         print(f"自动话题/自动互聊已开启：每 {settings.auto_topic_interval_seconds} 秒尝试一次。")
     if ui_process:
         print(f"桌面 Live2D UI 已启动: {'、'.join(p.name for p in packs)}")
+    touch_heartbeat(force=True)
 
     try:
         while not quit_requested:
             if pending_work:
                 task = pending_work
                 pending_work = ""
-                if task.startswith("（"):
-                    print("[Agent] 请在输入框或控制台用 /w 任务 下达具体任务。")
-                else:
-                    run_worker(make_work_worker(task))
-                    _reset_auto_topic()
-                    continue
+                run_worker(make_work_worker(task))
+                _reset_auto_topic()
+                continue
             if pending_selfchat:
                 pending_selfchat = False
                 print("[系统] 开始「她们聊聊」。")
@@ -819,6 +861,7 @@ def main() -> None:
             start_self_chat_now = False
 
             while not user_text and not start_self_chat_now and not quit_requested:
+                touch_heartbeat()
                 if (
                     auto_topic_enabled
                     and next_auto_topic_at is not None
@@ -836,9 +879,7 @@ def main() -> None:
                     ctype = str(cmd.get("type", "")).lower()
                     if ctype == "text":
                         txt = str(cmd.get("text", "")).strip()
-                        if txt:
-                            user_text = txt
-                            user_target = str(cmd.get("target") or "")
+                        if txt and _route_user_input(txt, str(cmd.get("target") or "")):
                             break
                     elif ctype == "quit":
                         quit_requested = True
@@ -849,8 +890,17 @@ def main() -> None:
                     elif ctype == "toggle_awareness":
                         toggle_awareness()
                     elif ctype == "work_mode_on":
-                        pending_work = "（右键开启的工作请求）"
-                        break
+                        _arm_agent()
+                    elif ctype == "console_input":
+                        raw = str(cmd.get("text", "")).strip()
+                        if raw:
+                            kind, payload = parse_input(raw, settings)
+                            if kind == "quit":
+                                quit_requested = True
+                                break
+                            elif kind == "text" and payload:
+                                if _route_user_input(payload, ""):
+                                    break
                     continue
                 raw = _console_input()
                 if raw is None:
@@ -858,12 +908,9 @@ def main() -> None:
                 kind, payload = parse_input(raw, settings)
                 if kind == "quit":
                     quit_requested = True
-                elif kind == "work" and payload:
-                    pending_work = payload
-                    break
                 elif kind == "text" and payload:
-                    user_text = payload
-                    user_target = ""
+                    if _route_user_input(payload, ""):
+                        break
             if quit_requested:
                 break
             if start_self_chat_now:
@@ -877,10 +924,6 @@ def main() -> None:
                 print("[系统] 触发「她们聊聊」。")
                 run_self_chat_worker()
                 _reset_auto_topic()
-                continue
-
-            if _is_work_intent(user_text):
-                print("[Agent] 要我帮你做吗？确认请用 /w 开头发送同样的任务（例如 /w 帮我整理文件）。")
                 continue
 
             if auto_topic_turn:
@@ -970,6 +1013,10 @@ def main() -> None:
             pass
         if ui_process and ui_process.poll() is None:
             ui_process.terminate()
+        try:
+            heartbeat_path.unlink()
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":

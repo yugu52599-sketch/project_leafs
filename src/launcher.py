@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import socket
-import subprocess
-import sys
 import threading
 from pathlib import Path
 
@@ -40,6 +38,7 @@ from src.config_schema import SCHEMA, FieldSpec
 from src.env_file import EnvFile, write_private
 from src.memory_manager import MemoryStore
 from src.memory_ui import MemoryPanel
+from src.win_launch import spawn_python
 from src.providers import (
     PURPOSES,
     ProviderProfile,
@@ -1197,20 +1196,20 @@ class Launcher(QMainWindow):
     def _on_save_and_launch(self) -> None:
         self._persist()
         try:
-            subprocess.Popen([sys.executable, "-m", "src.app"], cwd=str(PROJECT_ROOT))
+            spawn_python(["-m", "src.app"], "app.log", cwd=PROJECT_ROOT)
         except OSError as exc:
             QMessageBox.critical(self, "启动失败", f"无法启动语音助手:\n{exc}")
             return
-        self._status_label.setText("语音助手已启动。")
+        self._status_label.setText("语音助手已启动（后台运行，日志见 runtime/logs/app.log）。")
 
     def _on_save_and_launch_bot(self) -> None:
         self._persist()
         try:
-            subprocess.Popen([sys.executable, "run_bot.py"], cwd=str(PROJECT_ROOT))
+            spawn_python(["run_bot.py"], "bot.log", cwd=PROJECT_ROOT)
         except OSError as exc:
             QMessageBox.critical(self, "启动失败", f"无法启动 QQ Bot:\n{exc}")
             return
-        self._status_label.setText("QQ Bot 已启动（新窗口）。")
+        self._status_label.setText("QQ Bot 已启动（后台运行，日志见 runtime/logs/bot.log）。")
 
 
 def main() -> None:

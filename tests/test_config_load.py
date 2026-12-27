@@ -104,7 +104,6 @@ class ConfigLoadTests(unittest.TestCase):
                 "ACTIVE_CHARACTERS": "mutsumi, sakiko",
                 "LLM_REASONING_EFFORT": "low",
                 "AGENT_ENABLED": "true",
-                "AGENT_TRIGGER_KEYWORDS": "帮我, 干活",
                 "GROUP_CHAT_TRIGGER_KEYWORDS": "聊聊吧",
                 "SCREEN_AWARENESS_INTERVAL_SECONDS": "30",
                 "TTS_KEEP_ALIVE": "1",
@@ -113,7 +112,7 @@ class ConfigLoadTests(unittest.TestCase):
         self.assertEqual(s.active_characters, ["mutsumi", "sakiko"])
         self.assertEqual(s.llm_reasoning_effort, "low")
         self.assertIs(s.agent_enabled, True)
-        self.assertEqual(s.agent_trigger_keywords, ["帮我", "干活"])
+        self.assertFalse(hasattr(s, "agent_trigger_keywords"))
         self.assertEqual(s.group_chat_trigger_keywords, ["聊聊吧"])
         self.assertEqual(s.screen_awareness_interval_seconds, 30)
         self.assertIs(s.tts_keep_alive, True)

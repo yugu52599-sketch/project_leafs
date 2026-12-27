@@ -9,7 +9,6 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 from threading import Thread
 import time
@@ -32,6 +31,8 @@ from PySide6.QtWidgets import (
 )
 
 from src import ui_theme
+from src.console_window import ConsoleWindow
+from src.win_launch import spawn_python
 from src.ui_protocol import (
     anchored_origin,
     assign_windows,
@@ -52,6 +53,7 @@ _ACTION_LABELS = {
     "group_chat": "她们聊聊",
     "stop_chat": "停止闲聊",
     "text_input": "打字输入",
+    "console": "控制台",
     "interrupt": "打断",
     "agent": "让她帮忙…",
     "zoom_in": "放大",
@@ -610,6 +612,7 @@ class DesktopController(QObject):
         self._cmd_read_pos = 0
         self._approval_bar = _ApprovalBar(self._answer_approval)
         self._approval_seen_id = ""
+        self._console = None
 
         # position / scale memory + click-through
         self._screens_provider = screens_provider or self._default_screens
@@ -756,6 +759,14 @@ class DesktopController(QObject):
             )
             break
 
+    def _focus_agent_input(self, cid: str) -> None:
+        """Open the character's input with a task placeholder after 「帮忙」."""
+        for key in self._window_keys_for(cid):
+            self._windows[key].run_js(
+                f"window.focusLive2DAgentInput({json.dumps(cid, ensure_ascii=False)});"
+            )
+            break
+
     # ── state sync ───────────────────────────────────────────
     def _append_command(self, payload: dict) -> None:
         payload = dict(payload)
@@ -793,6 +804,7 @@ class DesktopController(QObject):
             self._append_command({"type": "interrupt"})
         elif action == "agent":
             self._append_command({"type": "work_mode_on"})
+            self._focus_agent_input(target)
         elif action == "zoom_in":
             self._handle_zoom(1)
         elif action == "zoom_out":
@@ -805,13 +817,30 @@ class DesktopController(QObject):
             self._append_command({"type": f"attach:{target}"})
         elif action == "settings":
             try:
-                subprocess.Popen([sys.executable, "-m", "src.launcher"], cwd=str(self._project_root))
+                spawn_python(["-m", "src.launcher"], "launcher.log", cwd=self._project_root)
             except OSError as exc:
                 print(f"[UI] 无法打开设置: {exc}")
+        elif action == "console":
+            self._open_console()
         elif action == "quit":
             self._append_command({"type": "quit"})
         elif action == "text_input":
             self._focus_input(target)
+
+    def _open_console(self) -> None:
+        """Open (or raise) the console panel, growing from the click point."""
+        runtime_dir = self._command_path.parent
+        try:
+            if self._console is None:
+                self._console = ConsoleWindow(
+                    command_path=self._command_path,
+                    log_path=runtime_dir / "logs" / "app.log",
+                    heartbeat_path=runtime_dir / "app_heartbeat",
+                )
+            cursor = QCursor.pos()
+            self._console.expand_from((cursor.x(), cursor.y()))
+        except Exception as exc:  # noqa: BLE001
+            print(f"[UI] 打开控制台失败: {exc}")
 
     def _window_keys_for(self, char_id: str) -> list[str]:
         return [key for key, win in self._windows.items() if char_id in win.char_ids]

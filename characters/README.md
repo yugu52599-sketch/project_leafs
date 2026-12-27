@@ -55,6 +55,8 @@ characters/
 
 > `uika` / `umiri` / `nyamu` 暂时没有 `emotions/` 情绪参考音频；`voices[].rvc` 预留了 `characters/<id>/rvc/<voice>.pth` 的路径，放入 RVC 模型与索引后即可在启动器里启用。要同屏显示，需在 `.env` 的 `ACTIVE_CHARACTERS`（或启动器「角色」页）里勾选。
 >
+> `mana`（纯田真奈，sumimi；桌面 + Bot）：Live2D 来自同一社区仓库的 `018_sumimi/`（模型本体）与 `018_general/`（表情与动作），GPT-SoVITS 权重和参考音频来自本机桌面 `Mujica/纯田真奈/`。目前没有 `emotions/` 与 RVC 模型，`voices[].rvc` 仅为预留路径。
+>
 > Live2D 模型来自社区镜像 `beiqi7/live2d-mygo-mujica`（Bestdori 素材，仅限个人学习使用）：`0xx_casual-2023/` 是模型本体，`0xx_general/` 是共享动作与表情目录，两者必须放在同一父目录下（`index.json` 用 `../0xx_general/...` 相对引用）。`sakiko` 也补了 `035_general/`，她原有的 `341_jh_school_winter-2023/index.json` 同样引用 `../035_general/`。
 
 > 权重与模型文件（`live2d/`、`tts/`）不进 git、不进分享包；`emotions/` 目前只在本地/仓库内使用，分享包会排除。

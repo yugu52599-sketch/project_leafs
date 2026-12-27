@@ -1,0 +1,110 @@
+{
+  "format": "character-v1",
+  "id": "mana",
+  "name": "纯田真奈",
+  "aliases": [
+    "真奈",
+    "纯田真奈",
+    "真奈酱",
+    "小真奈",
+    "mana",
+    "甜甜圈女士",
+    "まな"
+  ],
+  "accent_color": "#D08A5C",
+  "self_description": "棕色中长发的少女",
+  "desktop": {
+    "role_card_path": "characters/mana/role_card.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "presets/preset_clean.json",
+    "live2d": {
+      "model_path": "characters/mana/live2d/018_sumimi/index.json",
+      "idle_motion": "idle01",
+      "expressions": {
+        "mana": {
+          "normal": "mana_idle01",
+          "excited": "mana_smile01",
+          "cold": "mana_angry01",
+          "doubt": "mana_surprised01"
+        }
+      },
+      "motions": {
+        "mana": {
+          "normal": "idle01",
+          "excited": "smile01",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      }
+    },
+    "voices": [
+      {
+        "id": "mana",
+        "display_name": "真奈",
+        "default": true,
+        "trigger_keywords": [],
+        "gpt_sovits": {
+          "gpt_model_path": "characters/mana/tts/mana/純田真奈_v2pp.ckpt",
+          "sovits_model_path": "characters/mana/tts/mana/純田真奈_v2pp.pth",
+          "ref_wav": "characters/mana/tts/mana/ありがとうございました！楽しかったね。ライブもだけど、収録もアガるな.wav",
+          "prompt_text": "ありがとうございました！楽しかったね。ライブもだけど、収録もアガるな",
+          "prompt_lang": "ja"
+        },
+        "rvc": {
+          "model_path": "characters/mana/rvc/mana.pth",
+          "index_path": "characters/mana/rvc/mana.index",
+          "speaker_id": 0,
+          "f0_up_key": 0,
+          "f0_method": "rmvpe",
+          "index_rate": 0.75,
+          "rms_mix_rate": 0.25,
+          "protect": 0.33,
+          "filter_radius": 3,
+          "base_tts": {
+            "voice": "zh-CN-XiaoxiaoNeural",
+            "rate": "+0%",
+            "pitch": "+0Hz",
+            "volume": "+0%"
+          }
+        }
+      }
+    ]
+  },
+  "bot": {
+    "role_card_path": "characters/mana/role_card_bot.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "",
+    "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。",
+    "trigger_keywords": [
+      "纯田真奈",
+      "真奈",
+      "真奈酱",
+      "小真奈",
+      "mana",
+      "甜甜圈女士",
+      "まな",
+      "换真奈",
+      "切真奈",
+      "叫真奈",
+      "真奈出来"
+    ],
+    "switch_notice": "……嗯！我在哦。今天也要一起加油～",
+    "supports_mortis_voice": false,
+    "force_voice": null,
+    "reply_mode": "dialogue"
+  },
+  "agent": {
+    "role": "companion",
+    "tools": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "list_dir",
+      "grep",
+      "run_command",
+      "web_fetch"
+    ],
+    "model_profile": "",
+    "persona_note": ""
+  }
+}

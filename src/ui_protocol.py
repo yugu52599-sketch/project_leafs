@@ -67,7 +67,7 @@ def bubble_linger_ms(text: str) -> int:
 def pill_buttons(chatting: bool, char_count: int) -> list[tuple[str, bool]]:
     """Ordered (action, enabled) pairs for the hover pill."""
     third = ("stop_chat", True) if chatting else ("group_chat", bool(char_count >= 2))
-    return [("text_input", True), ("agent", True), third, ("menu", True)]
+    return [("text_input", True), ("agent", True), third, ("console", True), ("menu", True)]
 
 
 # ── hit rects / click-through ────────────────────────────────

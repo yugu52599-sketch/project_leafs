@@ -71,6 +71,7 @@ class Live2DAssetsTests(unittest.TestCase):
             "dragEnd",
             "submitText",
             "focusLive2DInput",
+            "focusLive2DAgentInput",
             "setHitRects",
             "zoom",
             "QWebChannel",
@@ -119,6 +120,28 @@ class Live2DAssetsTests(unittest.TestCase):
         self.assertIn('registerObject("leaf"', src)
         self.assertIn("_ClickThroughWatcher", src)
         self.assertIn("WS_EX_TRANSPARENT", src)
+
+    def test_html_console_pill_button(self):
+        self.assertIn('makePillButton(id, "console", "terminal", "控制台")', HTML)
+        self.assertIn("terminal:", HTML)
+        self.assertIn("ConsoleWindow", (ROOT / "src" / "desktop_ui.py").read_text(encoding="utf-8"))
+
+    def test_bubble_expands_with_text(self):
+        self.assertIn("max-width: min(340px, calc(100% - 16px))", HTML)
+        self.assertIn("function positionBubble", HTML)
+        self.assertIn("h * 0.56", HTML)
+        self.assertIn("positionBubble(id)", HTML)
+        # old fixed small bubble must be gone
+        self.assertNotIn("max-height: 112px", HTML)
+        self.assertNotIn("min(240px", HTML)
+
+    def test_bubble_double_click_burst(self):
+        self.assertIn('addEventListener("dblclick"', HTML)
+        self.assertIn("function burstBubble", HTML)
+        self.assertIn("spawnBurstFx", HTML)
+        self.assertIn(".bubble.bursting", HTML)
+        self.assertIn("shard-fly", HTML)
+        self.assertIn("bubble-burst", HTML)
 
 
 if __name__ == "__main__":

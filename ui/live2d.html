@@ -41,12 +41,12 @@
 
     /* ── 对话气泡 ─────────────────────────────── */
     .bubble {
-      position: absolute; left: 50%; z-index: 7; bottom: 388px; max-height: 112px;
+      position: absolute; left: 50%; z-index: 7; top: 8px;
       box-sizing: border-box;
       transform: translateX(-50%) translateY(4px);
       display: flex; flex-direction: column; text-align: left;
-      width: max-content; max-width: min(240px, calc(100% - 16px));
-      padding: 8px 12px 9px;
+      width: max-content; max-width: min(340px, calc(100% - 16px));
+      padding: 10px 14px 11px;
       background: #FBF9F2; border: 1px solid #DAD3C2; border-radius: 10px;
       box-shadow: 0 6px 18px rgba(50,44,30,.14);
       color: #2B2A26;
@@ -54,9 +54,26 @@
       transition: opacity .18s ease, transform .18s ease, visibility .18s;
     }
     .bubble.show { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+    .bubble.bursting { animation: bubble-burst .26s cubic-bezier(.3,.7,.4,1) forwards; pointer-events: none; }
+    @keyframes bubble-burst {
+      0% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+      30% { opacity: 1; transform: translateX(-50%) translateY(-2px) scale(1.05); }
+      100% { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(.86); }
+    }
     .bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 11px; height: 11px; background: #FBF9F2; border-right: 1px solid #DAD3C2; border-bottom: 1px solid #DAD3C2; transform: translateX(-50%) rotate(45deg); }
     .bubble-name { flex: none; font: 500 11px "Microsoft YaHei UI", sans-serif; letter-spacing: .5px; color: var(--accent); margin-bottom: 3px; }
-    .bubble-text { min-height: 0; overflow-y: auto; font: 14px/1.55 "Songti SC", "Noto Serif SC", "SimSun", serif; white-space: pre-wrap; scrollbar-width: thin; scrollbar-color: #cfc8b6 transparent; user-select: text; }
+    .bubble-text { min-height: 0; overflow-y: auto; font: 14px/1.6 "Songti SC", "Noto Serif SC", "SimSun", serif; white-space: pre-wrap; scrollbar-width: thin; scrollbar-color: #cfc8b6 transparent; user-select: text; }
+    /* 双击气泡：小纸屑飞散 */
+    .burst-fx { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 8; pointer-events: none; }
+    .burst-fx i {
+      position: absolute; display: block; background: #FBF9F2;
+      border: 1px solid #DAD3C2; border-radius: 2px;
+      animation: shard-fly .32s ease-out forwards;
+    }
+    @keyframes shard-fly {
+      0% { opacity: .9; transform: translate(0, 0) rotate(0deg) scale(1); }
+      100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(.5); }
+    }
 
     /* ── 悬停胶囊 ─────────────────────────────── */
     .pill {
@@ -154,6 +171,7 @@
         agent: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l1.5 4.2 4.2 1.5-4.2 1.5L8 13.2 6.5 9 2.3 7.5 6.5 6z"/><path d="M12.6 11.4l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z"/></svg>',
         chat: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 3.6h6.6a1.4 1.4 0 0 1 1.4 1.4v2.6a1.4 1.4 0 0 1-1.4 1.4H5.6L3.6 10.8V9H2.6a1.4 1.4 0 0 1-1.4-1.4V5a1.4 1.4 0 0 1 1.4-1.4Z"/><path d="M10.6 6.2h2.4a1.4 1.4 0 0 1 1.4 1.4v2.2a1.4 1.4 0 0 1-1.4 1.4h-.5v1.6l-1.9-1.6h-1.4"/></svg>',
         stop: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.6"/></svg>',
+        terminal: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2"/><path d="M4.8 6.2l2 1.8-2 1.8M8.4 10.2h2.8"/></svg>',
         more: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.4" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12.6" cy="8" r="1.15"/></svg>'
       };
 
@@ -277,10 +295,10 @@
           ui.charEl.style.width = Math.max(1, cw) + "px";
           ui.charEl.style.height = Math.max(1, ch) + "px";
 
-          // bubble sits above the visible model top, overlapping it by ~12px
+          // bubble sits above the visible model top; positionBubble() grows it with the text
           var topY = Math.max(0, Math.min(h, box.y));
-          ui.bubble.style.bottom = Math.round(h - topY - 12) + "px";
-          ui.bubble.style.maxHeight = Math.round(Math.max(72, Math.min(160, topY + 12))) + "px";
+          c.geom = { topY: topY, h: h };
+          positionBubble(id);
         });
         reportHits();
       }
@@ -320,6 +338,32 @@
       }
 
       // ── bubble ──────────────────────────────────────────────
+      // Sizing follows the mature speech-bubble pattern: measure the content, keep the
+      // bottom edge just above the head, grow upward first, then downward over the head
+      // up to ~56% of the window height, and scroll inside beyond that.
+      function positionBubble(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui) return;
+        var geom = c.geom || { topY: Math.round((c.ui.slot.clientHeight || 500) * 0.2), h: c.ui.slot.clientHeight || 500 };
+        var h = geom.h || 500;
+        var topY = geom.topY;
+        var bubble = c.ui.bubble;
+        var maxH = Math.max(96, Math.round(h * 0.56));
+        bubble.style.maxHeight = maxH + "px";
+        var bh = bubble.offsetHeight || 0;
+        var anchorBottom = topY + 12;
+        var top = Math.max(6, anchorBottom - bh);
+        var next = Math.round(top) + "px";
+        if (bubble.style.top !== next) {
+          bubble.style.top = next;
+          reportHits();
+        }
+        var rt = RT[id];
+        if (rt && rt.typing && c.ui.bubbleText) {
+          c.ui.bubbleText.scrollTop = c.ui.bubbleText.scrollHeight;
+        }
+      }
+
       function stopBubbleTimers(id) {
         var rt = RT[id];
         if (!rt) return;
@@ -331,6 +375,7 @@
         var c = CHARS[id];
         if (!c) return;
         var ui = c.ui;
+        cancelBurst(id);
         stopBubbleTimers(id);
         var rt = { text: text, typing: true, hovered: false, typeTimer: 0, lingerTimer: 0, lingerLeft: 0 };
         RT[id] = rt;
@@ -338,6 +383,7 @@
         ui.bubbleText.textContent = "";
         ui.bubbleText.scrollTop = 0;
         ui.bubble.classList.add("show");
+        positionBubble(id);
         reportHits();
         if (!text) { rt.typing = false; return; }
         if (text.length > TYPE_SKIP_LEN) {
@@ -350,6 +396,7 @@
           if (RT[id] !== rt) { clearInterval(rt.typeTimer); return; }   // replaced / cleared meanwhile
           n += 1;
           ui.bubbleText.textContent = text.slice(0, n);
+          positionBubble(id);
           if (n >= text.length) {
             clearInterval(rt.typeTimer); rt.typeTimer = 0;
             finishTyping(id);
@@ -365,6 +412,9 @@
         clearInterval(rt.typeTimer); rt.typeTimer = 0;
         rt.typing = false;
         c.ui.bubbleText.textContent = rt.text;   // interrupted mid-typing still shows the full line
+        c.ui.bubbleText.scrollTop = 0;
+        positionBubble(id);
+        reportHits();
         if (c.status !== "speaking") startLinger(id);
       }
 
@@ -387,10 +437,69 @@
       function hideBubble(id) {
         var c = CHARS[id];
         if (!c) return;
+        cancelBurst(id);
         var rt = RT[id];
         if (rt) { stopBubbleTimers(id); rt.text = ""; rt.hovered = false; }
         RT[id] = null;
         c.ui.bubble.classList.remove("show");
+        reportHits();
+      }
+
+      // ── double-click bubble: pop it away (does not interrupt speech) ──
+      function cancelBurst(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui) return;
+        c.ui.bubble.classList.remove("bursting");
+        var fx = c.ui.slot.querySelector(".burst-fx");
+        if (fx) fx.remove();
+      }
+
+      function spawnBurstFx(c, rect) {
+        var slotRect = c.ui.slot.getBoundingClientRect();
+        var fx = document.createElement("div");
+        fx.className = "burst-fx";
+        var x = rect.left - slotRect.left;
+        var y = rect.top - slotRect.top;
+        var w = rect.width, h = rect.height;
+        var shards = 8;
+        for (var i = 0; i < shards; i++) {
+          var s = document.createElement("i");
+          var size = 6 + (i % 3) * 2;
+          s.style.width = size + "px";
+          s.style.height = size + "px";
+          s.style.left = Math.round(x + w * (0.15 + 0.7 * ((i * 37) % 100) / 100)) + "px";
+          s.style.top = Math.round(y + h * (0.25 + 0.5 * ((i * 53) % 100) / 100)) + "px";
+          var ang = (Math.PI * 2 * i) / shards + (i % 2 ? 0.35 : 0);
+          var dist = 26 + (i % 3) * 10;
+          s.style.setProperty("--dx", Math.round(Math.cos(ang) * dist) + "px");
+          s.style.setProperty("--dy", Math.round(Math.sin(ang) * dist - 8) + "px");
+          s.style.setProperty("--rot", (i % 2 ? 1 : -1) * (40 + i * 12) + "deg");
+          fx.appendChild(s);
+        }
+        c.ui.slot.appendChild(fx);
+        setTimeout(function () { if (fx.parentNode) fx.parentNode.removeChild(fx); }, 340);
+      }
+
+      function burstBubble(id) {
+        var c = CHARS[id];
+        if (!c || !c.ui) return;
+        var rt = RT[id];
+        var b = c.ui.bubble;
+        if (!rt || !b.classList.contains("show")) return;
+        stopBubbleTimers(id);
+        rt.hovered = false;
+        rt.text = "";
+        RT[id] = null;
+        spawnBurstFx(c, b.getBoundingClientRect());
+        b.classList.add("bursting");
+        setTimeout(function () {
+          if (b.classList.contains("bursting")) {
+            b.classList.remove("bursting");
+            b.classList.remove("show");
+          }
+          reportHits();
+        }, 270);
+        try { window.getSelection().removeAllRanges(); } catch (e) {}
         reportHits();
       }
 
@@ -441,6 +550,7 @@
         pill.appendChild(makePillButton(id, "text_input", "text", "打字"));
         pill.appendChild(makePillButton(id, "agent", "agent", "帮忙"));
         pill.appendChild(makePillButton(id, "group_chat", "chat", "她们聊聊", "chat"));
+        pill.appendChild(makePillButton(id, "console", "terminal", "控制台"));
         pill.appendChild(makePillButton(id, "menu", "more", "更多"));
         pill.addEventListener("pointerenter", function () { hoverPill = id; });
         pill.addEventListener("pointerleave", function () {
@@ -485,7 +595,7 @@
         if (!sr.width) return;
         var pr = c.ui.pill.getBoundingClientRect();
         var pillW = pr.width || 42;
-        var pillH = pr.height || 165;
+        var pillH = pr.height || 200;
         var rightX = (cr.right - sr.left) + 6 + 4;
         var leftEdgeX = (cr.left - sr.left) - 6 - 4 - pillW;
         var fitsRight = rightX + pillW <= sr.width - 2;
@@ -593,6 +703,9 @@
         if (wasShown) inputShown = null;
         c.ui.inputBox.classList.remove("show");
         c.ui.slot.classList.remove("typing");
+        if (c.ui.input.dataset.defaultPlaceholder) {
+          c.ui.input.placeholder = c.ui.input.dataset.defaultPlaceholder;
+        }
         if (wasShown && document.activeElement === c.ui.input) {
           try { c.ui.input.blur(); } catch (e) {}
         }
@@ -709,6 +822,16 @@
         if (id) focusInput(id);
       };
 
+      // 「帮忙」按钮：打开输入框并提示下一句是给 Agent 的任务
+      window.focusLive2DAgentInput = function (id) {
+        id = charId(id);
+        if (!id) return;
+        var c = CHARS[id];
+        if (!c || !c.ui) return;
+        c.ui.input.placeholder = "想让我帮什么忙？直接说…";
+        focusInput(id);
+      };
+
       // ── pointer: drag body / click / context menu / wheel zoom ──
       function onCharPointerDown(id, ev) {
         if (ev.button !== 0) return;
@@ -818,6 +941,11 @@
         ui.charEl.addEventListener("wheel", function (ev) { onCharWheel(id, ev); }, { passive: false });
         ui.bubble.addEventListener("pointerenter", function () { if (RT[id]) RT[id].hovered = true; });
         ui.bubble.addEventListener("pointerleave", function () { if (RT[id]) RT[id].hovered = false; });
+        ui.bubble.addEventListener("dblclick", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          burstBubble(id);
+        });
         ui.bubble.addEventListener("contextmenu", function (ev) { onCharContextMenu(id, ev); });
       }
 
@@ -909,6 +1037,7 @@
           inputField.autocomplete = "off";
           inputField.spellcheck = false;
           inputField.placeholder = "对 " + (cfg.name || "她") + " 说…";
+          inputField.dataset.defaultPlaceholder = inputField.placeholder;
           inputField.value = DRAFT[cid] || "";
           var inputBtn = document.createElement("button");
           inputBtn.type = "button";

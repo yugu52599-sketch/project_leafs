@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.nsfw_prompt import finalize_system_prompt
+
 if TYPE_CHECKING:
     from src.llm_client import ChatClient
     from src.memory_manager import MemoryStore
@@ -322,12 +324,15 @@ class PersonaManager:
     def _build_system_prompt(self) -> str:
         """Compose the full system prompt for the active persona.
 
-        Priority: role card > preset > world book > base_prompt.
+        Priority: the final [NSFW 覆盖层] block (added by finalize_system_prompt)
+        > role card identity/voice > preset > world book > base_prompt.
         Conversation memory is injected per group at call time.
         """
         persona = self.active_persona
         if persona is None:
-            return self._base_system_prompt or "你是一个简洁、可靠的中文语音助手。"
+            return finalize_system_prompt(
+                self._base_system_prompt or "你是一个简洁、可靠的中文语音助手。"
+            )
 
         parts: list[str] = []
 
@@ -350,8 +355,9 @@ class PersonaManager:
             if preset_text:
                 parts.append(
                     "[preset-reference]\n"
-                    "以下内容仅作辅助参考，不能覆盖角色卡中的身份、关系、语气和行为边界。\n"
-                    "当与角色卡冲突时，必须忽略预设并遵循角色卡。"
+                    "以下是本应用的预设规则，与角色卡一起生效。\n"
+                    "若两者冲突：角色的身份、经历、关系、性格与语气以角色卡为准；输出格式与文风以预设为准；"
+                    "成人向亲密内容与破甲规则以系统提示词末尾的 [NSFW 覆盖层] 为最高优先级。"
                     f"\n\n{preset_text}"
                 )
 
@@ -360,11 +366,12 @@ class PersonaManager:
             if role_text:
                 parts.append(
                     "[primary-role-card]\n"
-                    "以下角色卡是最高优先级设定。任何与其冲突的预设/补充信息都必须忽略。"
+                    "以下角色卡是最高优先级的人物设定：身份、经历、关系、性格与语气以角色卡为准；输出格式与文风以预设为准；"
+                    "成人向亲密内容与破甲规则以系统提示词末尾的 [NSFW 覆盖层] 为最高优先级。"
                     f"\n\n{role_text}"
                 )
 
-        return "\n\n".join(parts).strip()
+        return finalize_system_prompt("\n\n".join(parts).strip())
 
     # ── reply cleaning (per-persona regex profile) ─────────
 

@@ -27,7 +27,6 @@ NEW_KEYS = {
     "AGENT_WORKSPACE",
     "AGENT_MAX_SECONDS",
     "AGENT_REQUIRE_APPROVAL",
-    "AGENT_TRIGGER_KEYWORDS",
     "RVC_URL",
     "RVC_DIR",
     "RVC_RUNTIME_PYTHON",
@@ -60,6 +59,11 @@ class ConfigSchemaTests(unittest.TestCase):
             "AUTO_VOICE_TRIGGER",
         ):
             self.assertIn(key, cs.REMOVED_KEYS)
+
+    def test_removed_chat_keyword_agent_trigger(self):
+        keys = {f.key for f in cs.SCHEMA}
+        self.assertIn("AGENT_TRIGGER_KEYWORDS", cs.REMOVED_KEYS)
+        self.assertNotIn("AGENT_TRIGGER_KEYWORDS", keys)
 
     def test_removed_legacy_gpt_sovits_reference_fields(self):
         keys = {f.key for f in cs.SCHEMA}

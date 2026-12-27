@@ -21,17 +21,28 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# character id -> (repo, model dir, files relative to model dir)
+# character id -> (repo, [(model dir, files or None for "all files under dir")])
 TARGETS = {
     "sakiko": (
         "beiqi7/live2d-mygo-mujica",
-        "public/model/avemujica/sakiko/341_jh_school_winter-2023",
         [
-            "index.json",
-            "data/model.moc",
-            "data/physics.json",
-            "data/textures/texture_00.png",
-            "data/textures/texture_01.png",
+            (
+                "public/model/avemujica/sakiko/341_jh_school_winter-2023",
+                [
+                    "index.json",
+                    "data/model.moc",
+                    "data/physics.json",
+                    "data/textures/texture_00.png",
+                    "data/textures/texture_01.png",
+                ],
+            ),
+        ],
+    ),
+    "mana": (
+        "beiqi7/live2d-mygo-mujica",
+        [
+            ("public/model/avemujica/mana/018_sumimi", None),
+            ("public/model/avemujica/mana/018_general", None),
         ],
     ),
 }
@@ -42,6 +53,23 @@ def _gh_api_json(path: str) -> dict:
         ["gh", "api", path], capture_output=True, check=True, text=True, encoding="utf-8"
     )
     return json.loads(out.stdout)
+
+
+def _gh_tree(repo: str) -> list[dict]:
+    out = subprocess.run(
+        ["gh", "api", f"repos/{repo}/git/trees/main?recursive=1"],
+        capture_output=True, check=True, text=True, encoding="utf-8",
+    )
+    return json.loads(out.stdout).get("tree", [])
+
+
+def _gh_blob(repo: str, sha: str, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    raw = subprocess.run(
+        ["gh", "api", "-H", "Accept: application/vnd.github.raw", f"repos/{repo}/git/blobs/{sha}"],
+        capture_output=True, check=True,
+    )
+    dest.write_bytes(raw.stdout)
 
 
 def _gh_download(repo: str, remote_path: str, dest: Path) -> None:
@@ -75,16 +103,35 @@ def fetch(character: str) -> int:
     if character not in TARGETS:
         print(f"没有内置 {character} 的下载源；可用: {', '.join(TARGETS)}")
         return 1
-    repo, model_dir, files = TARGETS[character]
-    dest_root = ROOT / "characters" / character / "live2d" / Path(model_dir).name
-    for rel in files:
-        dest = dest_root / rel
-        if dest.exists() and dest.stat().st_size > 0:
-            print(f"跳过（已存在）: {dest.relative_to(ROOT)}")
-            continue
-        print(f"下载 {rel} ...")
-        _gh_download(repo, f"{model_dir}/{rel}", dest)
-    print(f"完成：{dest_root.relative_to(ROOT)}")
+    repo, groups = TARGETS[character]
+    tree = None
+    for model_dir, files in groups:
+        dest_root = ROOT / "characters" / character / "live2d" / Path(model_dir).name
+        if files is None:
+            if tree is None:
+                tree = _gh_tree(repo)
+            prefix = model_dir.rstrip("/") + "/"
+            nodes = [n for n in tree if n.get("type") == "blob" and n.get("path", "").startswith(prefix)]
+            if not nodes:
+                print(f"仓库里找不到模型目录：{model_dir}")
+                return 1
+            files = [n["path"][len(prefix):] for n in nodes]
+            for node, rel in zip(nodes, files):
+                dest = dest_root / rel
+                if dest.exists() and dest.stat().st_size == int(node.get("size") or 0):
+                    print(f"跳过（已存在）: {dest.relative_to(ROOT)}")
+                    continue
+                print(f"下载 {rel} ...")
+                _gh_blob(repo, node["sha"], dest)
+        else:
+            for rel in files:
+                dest = dest_root / rel
+                if dest.exists() and dest.stat().st_size > 0:
+                    print(f"跳过（已存在）: {dest.relative_to(ROOT)}")
+                    continue
+                print(f"下载 {rel} ...")
+                _gh_download(repo, f"{model_dir}/{rel}", dest)
+        print(f"完成：{dest_root.relative_to(ROOT)}")
     print("提示：素材仅限个人学习使用，请勿公开传播；该目录不会进入 git / 分享包。")
     return 0
 

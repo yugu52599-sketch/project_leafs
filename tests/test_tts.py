@@ -178,6 +178,8 @@ class TTSManagerTests(unittest.TestCase):
         self.assertNotIn("-dr", cmd)
         self.assertNotIn("-dt", cmd)
         self.assertNotIn("-dl", cmd)
+        # no console window when the app runs without one
+        self.assertIn("creationflags", popen.call_args.kwargs)
 
     def test_speaker_for_voice_and_missing(self):
         m = TTSManager(_settings(), port_checker=lambda h, p: True)
@@ -284,6 +286,7 @@ class TTSManagerRvcTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--port") + 1], "9890")
         self.assertEqual(cmd[cmd.index("--device") + 1], "cuda:0")
         self.assertEqual(cmd[cmd.index("--rvc-dir") + 1], _abs_path("RVC"))
+        self.assertIn("creationflags", popen.call_args.kwargs)
 
     def test_rvc_stop_if_idle(self):
         proc = FakeProc()

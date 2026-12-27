@@ -13,6 +13,7 @@ import requests
 
 from src.tts_engine import GPTSoVITSSpeaker
 from src.rvc_tts import RVCSpeaker
+from src.win_launch import hidden_flags
 
 
 def _default_port_open(host: str, port: int) -> bool:
@@ -108,6 +109,7 @@ class TTSManager:
                 cwd=str(_PROJECT_ROOT),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                creationflags=hidden_flags(),
             )
         host, port = self._host_port()
         api_dir = _abs(settings.gpt_sovits_api_dir)
@@ -130,6 +132,7 @@ class TTSManager:
             cwd=api_dir or None,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            creationflags=hidden_flags(),
         )
 
     def _spawn_if_needed(self, settings) -> bool:

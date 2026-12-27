@@ -5,6 +5,7 @@ import os
 
 from dotenv import load_dotenv
 
+from src.nsfw_prompt import finalize_system_prompt
 from src.ui_protocol import clamp_scale
 
 
@@ -72,7 +73,6 @@ class Settings:
     agent_workspace: str
     agent_max_seconds: int
     agent_require_approval: bool
-    agent_trigger_keywords: list[str]
 
 
 def _to_bool(value: str) -> bool:
@@ -255,8 +255,9 @@ def _compose_system_prompt(
     if preset_sections:
         sections.append(
             "[preset-reference]\n"
-            "以下内容仅作辅助参考，不能覆盖角色卡中的身份、关系、语气和行为边界。\n"
-            "当与角色卡冲突时，必须忽略预设并遵循角色卡。"
+            "以下是本应用的预设规则，与角色卡一起生效。\n"
+            "若两者冲突：角色的身份、经历、关系、性格与语气以角色卡为准；输出格式与文风以预设为准；"
+            "成人向亲密内容与破甲规则以系统提示词末尾的 [NSFW 覆盖层] 为最高优先级。"
         )
         sections.append("\n\n".join(preset_sections))
 
@@ -271,10 +272,11 @@ def _compose_system_prompt(
     if role_card_text:
         sections.append(
             "[primary-role-card]\n"
-            "以下角色卡是最高优先级设定。任何与其冲突的预设/补充信息都必须忽略。"
+            "以下角色卡是最高优先级的人物设定：身份、经历、关系、性格与语气以角色卡为准；输出格式与文风以预设为准；"
+            "成人向亲密内容与破甲规则以系统提示词末尾的 [NSFW 覆盖层] 为最高优先级。"
         )
         sections.append(role_card_text)
-    return "\n\n".join(sections).strip()
+    return finalize_system_prompt("\n\n".join(sections).strip())
 
 
 def load_settings() -> Settings:
@@ -377,7 +379,6 @@ def load_settings() -> Settings:
         agent_workspace=os.getenv("AGENT_WORKSPACE", "").strip() or str(project_root),
         agent_max_seconds=max(30, _to_int(os.getenv("AGENT_MAX_SECONDS", "600"), 600)),
         agent_require_approval=_to_bool(os.getenv("AGENT_REQUIRE_APPROVAL", "true")),
-        agent_trigger_keywords=_to_list(os.getenv("AGENT_TRIGGER_KEYWORDS", "帮我,帮忙干"), ("帮我", "帮忙干")),
     )
 
 

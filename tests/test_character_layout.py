@@ -103,6 +103,42 @@ class CharacterLayoutTests(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+class ManaPackTests(unittest.TestCase):
+    def test_mana_pack_has_cards_live2d_and_voice(self):
+        packs = load_characters(CHARS)
+        self.assertIn("mana", packs)
+        data = json.loads((CHARS / "mana" / "character.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["id"], "mana")
+        self.assertEqual(data["desktop"]["role_card_path"], "characters/mana/role_card.json")
+        self.assertEqual(data["bot"]["role_card_path"], "characters/mana/role_card_bot.json")
+        self.assertTrue((CHARS / "mana" / "live2d" / "018_sumimi" / "index.json").is_file())
+        self.assertTrue((CHARS / "mana" / "live2d" / "018_general" / "motions" / "idle01.mtn").is_file())
+        self.assertTrue((CHARS / "mana" / "live2d" / "018_general" / "expressions" / "mana_idle01.exp.json").is_file())
+        voices = voice_configs(packs["mana"])
+        self.assertEqual(len(voices), 1)
+        self.assertEqual(voices[0].id, "mana")
+        self.assertTrue(voices[0].default)
+        self.assertTrue((ROOT / voices[0].gpt_sovits["gpt_model_path"]).is_file())
+        self.assertTrue((ROOT / voices[0].gpt_sovits["sovits_model_path"]).is_file())
+        self.assertTrue((ROOT / voices[0].gpt_sovits["ref_wav"]).is_file())
+        desktop_titles = [
+            s["title"]
+            for s in json.loads((CHARS / "mana" / "role_card.json").read_text(encoding="utf-8"))["sections"]
+        ]
+        for title in (
+            "核心身份", "原作背景", "性格与行为规则", "说话风格",
+            "与用户的关系", "对重要人物的态度", "敏感话题", "示例对话",
+            "行为边界与反 OOC", "亲密与迎合",
+        ):
+            self.assertIn(title, desktop_titles)
+        bot_titles = [
+            s["title"]
+            for s in json.loads((CHARS / "mana" / "role_card_bot.json").read_text(encoding="utf-8"))["sections"]
+        ]
+        for title in ("核心身份", "经历", "性格", "说话风格", "与用户的关系", "人际关系", "敏感话题", "群聊表现", "行为边界", "亲密与迎合"):
+            self.assertIn(title, bot_titles)
+
+
 class MujicaLineupTests(unittest.TestCase):
     NEW_IDS = ("uika", "umiri", "nyamu")
 

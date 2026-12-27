@@ -17,6 +17,7 @@ from pathlib import Path
 from src.config import load_settings, load_bot_settings
 from src.llm_client import ChatClient
 from src.memory_manager import MemoryStore, generate_summary
+from src.nsfw_prompt import finalize_system_prompt
 from src.bot.persona_manager import PersonaManager
 from src.bot.message_handler import (
     BotState,
@@ -129,6 +130,10 @@ async def run_bot() -> None:
     else:
         system_prompt = settings.system_prompt
         print("[Bot] 使用共享人设（与桌面端相同）")
+
+    # The NSFW override is always the last block of the prompt so it wins over
+    # any earlier role-card / preset boundary, whichever branch built the prompt.
+    system_prompt = finalize_system_prompt(system_prompt)
 
     # ── Conversation memory ───────────────────────────────────
     work_dir = Path("runtime")

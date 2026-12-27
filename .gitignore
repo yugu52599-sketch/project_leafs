@@ -6,7 +6,10 @@ __pycache__/
 *.pyc
 GPT-SoVITS-*/
 NapCat-OneKey/
-characters/*/tts/
+# 语音权重原文件过大（>100MB），在仓库里以 *.partNNN 分片保存，克隆后运行
+# python scripts/voice_model_chunks.py restore 合并
+characters/*/tts/**/*.pth
+characters/*/tts/**/*.ckpt
 characters/*/rvc/
 RVC/
 docs/mockups/

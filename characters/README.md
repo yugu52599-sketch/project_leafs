@@ -16,7 +16,7 @@ characters/
 │  ├─ role_card_bot.json        # Bot 群聊角色卡
 │  ├─ live2d/                   # Live2D 模型（随私人仓库提交，不进分享包）
 │  │  └─ 338_casual-2023/
-│  ├─ tts/                      # GPT-SoVITS 权重与参考音频（不进 git / 分享包）
+│  ├─ tts/                      # GPT-SoVITS 权重与参考音频（权重大文件以 *.partNNN 分片进私人仓库）
 │  │  ├─ mutsumi/               # *.ckpt = GPT，*.pth = SoVITS，+ 参考 wav
 │  │  └─ mortis/                # Mortis 的权重与参考音频
 │  ├─ rvc/                      # RVC 模型 *.pth + 索引 *.index（不进 git / 分享包）
@@ -59,7 +59,7 @@ characters/
 >
 > Live2D 模型来自社区镜像 `beiqi7/live2d-mygo-mujica`（Bestdori 素材，仅限个人学习使用）：`0xx_casual-2023/` 是模型本体，`0xx_general/` 是共享动作与表情目录，两者必须放在同一父目录下（`index.json` 用 `../0xx_general/...` 相对引用）。`sakiko` 也补了 `035_general/`，她原有的 `341_jh_school_winter-2023/index.json` 同样引用 `../035_general/`。
 
-> Live2D 模型（`live2d/`）随本私人仓库提交、不进分享包；语音权重（`tts/`、`rvc/`）仍留在本地、不进 git；`emotions/` 在仓库内使用，分享包会排除。
+> Live2D 模型（`live2d/`）随本私人仓库提交、不进分享包；GPT-SoVITS 权重（`tts/` 下 `.pth` / `.ckpt`）以 90MB 分片（`*.partNNN`）随私人仓库提交，克隆后运行 `python scripts/voice_model_chunks.py restore` 合并回原文件；`rvc/` 仍留在本地、不进 git；`emotions/` 在仓库内使用，分享包会排除。
 
 ## `character.json` 字段（format: `character-v1`）
 
@@ -82,11 +82,11 @@ characters/
 3. `desktop.live2d.model_path` 指向 Live2D 模型（`.moc` 或 `.moc3`），模型放 `characters/<id>/live2d/`（随私人仓库提交，不进分享包）。
 4. 想让她出声：
    - **RVC（默认）**：把模型 `*.pth` 与索引 `*.index`（ASCII 文件名）放进 `characters/<id>/rvc/`，然后在启动器「语音 → 角色语音模型」里按角色/语音填模型文件（也可直接改 `character.json` 的 `voices[].rvc`）。`f0_up_key` 是变调半音；`base_tts.voice` 可单独覆盖全局 `EDGE_TTS_VOICE`。
-   - **GPT-SoVITS**（可选切回）：权重放 `characters/<id>/tts/<voice_id>/`，在「角色语音模型」的 GPT-SoVITS 区填 `gpt_model_path`（`*.ckpt`）、`sovits_model_path`（`*.pth`）与参考音频/文本。
+   - **GPT-SoVITS**（可选切回）：权重放 `characters/<id>/tts/<voice_id>/`，在「角色语音模型」的 GPT-SoVITS 区填 `gpt_model_path`（`*.ckpt`）、`sovits_model_path`（`*.pth`）与参考音频/文本。若要把新权重提交进私人仓库，先运行 `python scripts/voice_model_chunks.py split` 生成 `*.partNNN` 分片（原始 `.pth` / `.ckpt` 被 `.gitignore` 忽略），克隆后再用 `restore` 合并。
    - 两处都留空则只显示、不出声（仍可文字聊天）。
 5. 情绪音频放 `characters/<id>/emotions/<voice_id>/<emotion>/*.wav`，并在 `emotion_ref_dir` 指向对应目录。
 6. 把 `<id>` 加进 `.env` 的 `ACTIVE_CHARACTERS`（或启动器「角色」页勾选）。
 
 ## 版权提醒
 
-BanG Dream! 角色模型、语音参考音频、GPT-SoVITS 权重等素材**仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库，`characters/*/live2d/` 的 Live2D 模型随 git 提交；语音权重（`characters/*/tts/`、`characters/*/rvc/`）不进 git。分享包脚本（`scripts/prepare_share.py`）仍会排除 `characters/*/live2d/`、`characters/*/tts/`、`characters/*/emotions/` 等目录。
+BanG Dream! 角色模型、语音参考音频、GPT-SoVITS 权重等素材**仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库：`characters/*/live2d/` 的 Live2D 模型随 git 提交；GPT-SoVITS 权重以 `*.partNNN` 分片随 git 提交（克隆后运行 `python scripts/voice_model_chunks.py restore` 合并）；`characters/*/rvc/` 不进 git。分享包脚本（`scripts/prepare_share.py`）仍会排除 `characters/*/live2d/`、`characters/*/tts/`、`characters/*/emotions/` 等目录。

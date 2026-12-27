@@ -5,7 +5,7 @@ Example:
 
 Notes:
 - 素材版权属 Bushiroad / Craft Egg，仅限个人学习使用，请勿公开传播或商用。
-- 模型文件放在 characters/<id>/live2d/ 下，该目录被 .gitignore 与分享脚本排除。
+- 模型文件放在 characters/<id>/live2d/ 下，随私人仓库提交、不进分享包。
 - 优先使用已登录的 `gh` CLI 下载（可绕过本机损坏的 git 代理）；没有 gh 时尝试直连。
 """
 
@@ -43,6 +43,41 @@ TARGETS = {
         [
             ("public/model/avemujica/mana/018_sumimi", None),
             ("public/model/avemujica/mana/018_general", None),
+        ],
+    ),
+    "anon": (
+        "beiqi7/live2d-mygo-mujica",
+        [
+            ("public/model/anon/037_casual-2023", None),
+            ("public/model/anon/037_general", None),
+        ],
+    ),
+    "rana": (
+        "beiqi7/live2d-mygo-mujica",
+        [
+            ("public/model/rana/038_casual-2023", None),
+            ("public/model/rana/038_general", None),
+        ],
+    ),
+    "soyo": (
+        "beiqi7/live2d-mygo-mujica",
+        [
+            ("public/model/soyo/039_casual-2023", None),
+            ("public/model/soyo/039_general", None),
+        ],
+    ),
+    "taki": (
+        "beiqi7/live2d-mygo-mujica",
+        [
+            ("public/model/taki/040_casual-2023", None),
+            ("public/model/taki/040_general", None),
+        ],
+    ),
+    "tomori": (
+        "beiqi7/live2d-mygo-mujica",
+        [
+            ("public/model/tomori/036_casual-2023", None),
+            ("public/model/tomori/036_general", None),
         ],
     ),
 }
@@ -132,7 +167,7 @@ def fetch(character: str) -> int:
                 print(f"下载 {rel} ...")
                 _gh_download(repo, f"{model_dir}/{rel}", dest)
         print(f"完成：{dest_root.relative_to(ROOT)}")
-    print("提示：素材仅限个人学习使用，请勿公开传播；该目录不会进入 git / 分享包。")
+    print("提示：素材仅限个人学习使用，请勿公开传播；该目录随私人仓库提交、不进分享包。")
     return 0
 
 

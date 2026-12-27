@@ -19,7 +19,7 @@ characters/
 │  ├─ tts/                      # GPT-SoVITS 权重与参考音频（权重大文件以 *.partNNN 分片进私人仓库）
 │  │  ├─ mutsumi/               # *.ckpt = GPT，*.pth = SoVITS，+ 参考 wav
 │  │  └─ mortis/                # Mortis 的权重与参考音频
-│  ├─ rvc/                      # RVC 模型（.pth 随私人仓库提交；.index 留本地，不进分享包）
+│  ├─ rvc/                      # RVC 模型（.pth 直接提交；.index 大文件分片提交）
 │  └─ emotions/                 # 情绪参考音频 + reference_texts.json
 │     ├─ mutsumi/{normal,excited,cold,doubt}/
 │     ├─ mortis/{normal,excited,cold,doubt}/
@@ -29,7 +29,7 @@ characters/
 │  ├─ role_card.json            # 桌面角色卡（与用户的关系）
 │  ├─ role_card_bot.json        # Bot 群聊角色卡
 │  ├─ tts/sakiko/               # GPT-SoVITS 权重与参考音频
-│  ├─ rvc/                      # RVC 模型 sakiko.pth（可选索引 sakiko.index，留本地）
+│  ├─ rvc/                      # RVC 模型 sakiko.pth（暂无索引）
 │  └─ live2d/341_jh_school_winter-2023/
 ├─ uika/                        # 三角初华（三角初音 / Doloris；桌面 + Bot）
 │  ├─ character.json
@@ -45,12 +45,28 @@ characters/
 │  ├─ role_card_bot.json
 │  ├─ tts/umiri/
 │  └─ live2d/{046_casual-2023, 046_general}/
-└─ nyamu/                       # 祐天寺若麦（喵梦 / Amoris；桌面 + Bot）
-   ├─ character.json
-   ├─ role_card.json
-   ├─ role_card_bot.json
-   ├─ tts/nyamu/
-   └─ live2d/{026_casual-2023, 026_general}/
+├─ nyamu/                       # 祐天寺若麦（喵梦 / Amoris；桌面 + Bot）
+│  ├─ character.json
+│  ├─ role_card.json
+│  ├─ role_card_bot.json
+│  ├─ tts/nyamu/
+│  └─ live2d/{026_casual-2023, 026_general}/
+├─ mana/                        # 纯田真奈（sumimi；桌面 + Bot）
+│  ├─ character.json
+│  ├─ role_card.json
+│  ├─ role_card_bot.json
+│  ├─ tts/mana/
+│  └─ live2d/{018_sumimi, 018_general}/
+├─ tomori/                      # 高松灯（MyGO!!!!! 主唱；桌面 + Bot）
+├─ anon/                        # 千早爱音（MyGO!!!!! 节奏吉他；桌面 + Bot）
+├─ taki/                        # 椎名立希（MyGO!!!!! 鼓手；桌面 + Bot）
+├─ soyo/                        # 长崎爽世（MyGO!!!!! 贝斯；桌面 + Bot）
+└─ rana/                        # 要乐奈（MyGO!!!!! 主音吉他；桌面 + Bot）
+   # 以上 5 个 MyGO 角色包结构相同：
+   # character.json + role_card.json + role_card_bot.json
+   # live2d/{0xx_casual-2023, 0xx_general}/
+   # rvc/<id>.pth + <id>.index（索引大文件以 *.partNNN 分片进私人仓库）
+   # tts/<id>/（GPT-SoVITS 权重与参考音频，待用户放入）
 ```
 
 > `uika` / `umiri` / `nyamu` 暂时没有 `emotions/` 情绪参考音频；它们的 RVC 模型 `characters/<id>/rvc/<id>.pth` 已随私人仓库提供（无 `.index`，RVC 会自动跳过缺失索引），在启动器里可直接选用。要同屏显示，需在 `.env` 的 `ACTIVE_CHARACTERS`（或启动器「角色」页）里勾选。
@@ -59,7 +75,9 @@ characters/
 >
 > Live2D 模型来自社区镜像 `beiqi7/live2d-mygo-mujica`（Bestdori 素材，仅限个人学习使用）：`0xx_casual-2023/` 是模型本体，`0xx_general/` 是共享动作与表情目录，两者必须放在同一父目录下（`index.json` 用 `../0xx_general/...` 相对引用）。`sakiko` 也补了 `035_general/`，她原有的 `341_jh_school_winter-2023/index.json` 同样引用 `../035_general/`。
 
-> Live2D 模型（`live2d/`）随本私人仓库提交、不进分享包；GPT-SoVITS 权重（`tts/` 下 `.pth` / `.ckpt`）以 90MB 分片（`*.partNNN`）随私人仓库提交，克隆后运行 `python scripts/voice_model_chunks.py restore` 合并回原文件；RVC 模型 `.pth`（`rvc/`）随私人仓库提交，`.index` 索引留本地、不进 git；`emotions/` 在仓库内使用，分享包会排除。
+> Live2D 模型（`live2d/`）随本私人仓库提交、不进分享包；GPT-SoVITS 权重（`tts/` 下 `.pth` / `.ckpt`）和 RVC 索引（`rvc/` 下 `.index`）以 90MB 分片（`*.partNNN`）随私人仓库提交，克隆后运行 `python scripts/voice_model_chunks.py restore` 合并并校验回原文件；RVC 模型 `.pth`（`rvc/`）直接随私人仓库提交；`emotions/` 在仓库内使用，分享包会排除。
+>
+> MyGO!!!!! 五位成员（`tomori` / `anon` / `taki` / `soyo` / `rana`）的 Live2D 来自同一社区仓库的 `036_casual-2023` / `037_casual-2023` / `038_casual-2023` / `039_casual-2023` / `040_casual-2023` 及对应 `*_general/` 目录；RVC 模型与索引来自桌面 `RVC语音模型/MYGO全员/`。它们的 `character.json` 暂未配置 GPT-SoVITS 权重（等用户放入 `characters/<id>/tts/<id>/` 后再补）。
 
 ## `character.json` 字段（format: `character-v1`）
 
@@ -89,4 +107,4 @@ characters/
 
 ## 版权提醒
 
-BanG Dream! 角色模型、语音参考音频、GPT-SoVITS 权重等素材**仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库：`characters/*/live2d/` 的 Live2D 模型随 git 提交；GPT-SoVITS 权重以 `*.partNNN` 分片随 git 提交（克隆后运行 `python scripts/voice_model_chunks.py restore` 合并）；RVC 模型 `.pth`（`characters/*/rvc/`）随私人仓库提交，`.index` 索引不进 git。分享包脚本（`scripts/prepare_share.py`）仍会排除 `characters/*/live2d/`、`characters/*/tts/`、`characters/*/emotions/` 等目录。
+BanG Dream! 角色模型、语音参考音频、GPT-SoVITS 权重等素材**仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库：`characters/*/live2d/` 的 Live2D 模型随 git 提交；GPT-SoVITS 权重以 `*.partNNN` 分片随 git 提交（克隆后运行 `python scripts/voice_model_chunks.py restore` 合并）；RVC 模型 `.pth`（`characters/*/rvc/`）随私人仓库提交，`.index` 索引以 `*.partNNN` 分片随私人仓库提交（克隆后运行 `python scripts/voice_model_chunks.py restore` 合并）。分享包脚本（`scripts/prepare_share.py`）仍会排除 `characters/*/live2d/`、`characters/*/tts/`、`characters/*/emotions/` 等目录。

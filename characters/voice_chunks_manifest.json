@@ -3,6 +3,12 @@
   "chunk_mb": 90,
   "files": [
     {
+      "path": "characters/anon/rvc/anon.index",
+      "size": 284062379,
+      "sha256": "e742985d05fc4c201fe68a3df48f2533c2ef3f6864b8d4162b933840457c7827",
+      "parts": 4
+    },
+    {
       "path": "characters/mana/tts/mana/純田真奈_v2pp.ckpt",
       "size": 155312893,
       "sha256": "5b49c9aa70b6b424bd93779e45c01b06f70f2964db4fc5499dba10176a90feff",
@@ -51,6 +57,12 @@
       "parts": 2
     },
     {
+      "path": "characters/rana/rvc/rana.index",
+      "size": 125827379,
+      "sha256": "7ca2e7e1990a5fff86926f328ff4c48f7eef5a41d237252b85a4ac80e8c3e66a",
+      "parts": 2
+    },
+    {
       "path": "characters/sakiko/tts/sakiko/Mujica_豊川祥子_白_v2pp.ckpt",
       "size": 155312295,
       "sha256": "f22c0980a22c4327e4c759b65c081db1dd0cf202a13779cacd86228ce3572641",
@@ -60,6 +72,24 @@
       "path": "characters/sakiko/tts/sakiko/Mujica_豊川祥子_白_v2pp.pth",
       "size": 172764966,
       "sha256": "4099d9833a767d8eb11f0cc06185da1ce6c2c3605cb4930566e575e5da3de3fe",
+      "parts": 2
+    },
+    {
+      "path": "characters/soyo/rvc/soyo.index",
+      "size": 255258219,
+      "sha256": "5dc536adeffd56b83df6d2da8480114b9ec3c189edf43a64f7842de513322c62",
+      "parts": 3
+    },
+    {
+      "path": "characters/taki/rvc/taki.index",
+      "size": 462246539,
+      "sha256": "e5341f7675ee0232fd117fbc4098ef56b4241942f7cd8d166efaa9ca479c46be",
+      "parts": 5
+    },
+    {
+      "path": "characters/tomori/rvc/tomori.index",
+      "size": 145434659,
+      "sha256": "89355ffbb3da0de5e8d236e3eba4b817efd3fc8e4880bc6c966f284ad9cdb6b7",
       "parts": 2
     },
     {

@@ -139,6 +139,56 @@ class ManaPackTests(unittest.TestCase):
             self.assertIn(title, bot_titles)
 
 
+class MyGOPackTests(unittest.TestCase):
+    NEW_IDS = ("anon", "tomori", "taki", "soyo", "rana")
+
+    def test_mygo_packs_have_cards_live2d_and_rvc(self):
+        packs = load_characters(CHARS)
+        for cid in self.NEW_IDS:
+            self.assertIn(cid, packs)
+            data = json.loads((CHARS / cid / "character.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["id"], cid)
+            self.assertEqual(data["desktop"]["role_card_path"], f"characters/{cid}/role_card.json")
+            self.assertEqual(data["desktop"]["preset_json_path"], "presets/preset_clean.json")
+            self.assertEqual(data["bot"]["role_card_path"], f"characters/{cid}/role_card_bot.json")
+            l2d_path = data["desktop"]["live2d"]["model_path"]
+            self.assertTrue(l2d_path.startswith(f"characters/{cid}/live2d/"), l2d_path)
+            self.assertTrue((ROOT / l2d_path).is_file(), l2d_path)
+            voices = voice_configs(packs[cid])
+            self.assertEqual(len(voices), 1)
+            self.assertTrue(voices[0].default)
+            self.assertIsNotNone(voices[0].rvc)
+            self.assertTrue((ROOT / voices[0].rvc["model_path"]).is_file())
+            self.assertTrue((ROOT / voices[0].rvc["index_path"]).is_file())
+            for card in ("role_card.json", "role_card_bot.json"):
+                card_data = json.loads((CHARS / cid / card).read_text(encoding="utf-8"))
+                self.assertEqual(card_data["format"], "role-card-v1")
+                self.assertTrue(card_data["sections"])
+
+    def test_mygo_desktop_cards_have_required_sections(self):
+        for cid in self.NEW_IDS:
+            card = json.loads((CHARS / cid / "role_card.json").read_text(encoding="utf-8"))
+            sections = {s["title"]: s["content"] for s in card["sections"]}
+            for title in (
+                "核心身份", "原作背景", "性格与行为规则", "说话风格",
+                "与用户的关系", "对重要人物的态度", "敏感话题", "示例对话",
+                "行为边界与反 OOC", "亲密与迎合",
+            ):
+                self.assertIn(title, sections, f"{cid}.{title}")
+            self.assertIn("恋人", sections["与用户的关系"])
+            self.assertIn("用户", sections["与用户的关系"])
+
+    def test_mygo_bot_cards_have_required_sections(self):
+        for cid in self.NEW_IDS:
+            card = json.loads((CHARS / cid / "role_card_bot.json").read_text(encoding="utf-8"))
+            titles = [s["title"] for s in card["sections"]]
+            for title in (
+                "核心身份", "经历", "性格", "说话风格", "与用户的关系", "人际关系",
+                "敏感话题", "群聊表现", "行为边界", "亲密与迎合",
+            ):
+                self.assertIn(title, titles, f"{cid}.{title}")
+
+
 class MujicaLineupTests(unittest.TestCase):
     NEW_IDS = ("uika", "umiri", "nyamu")
 

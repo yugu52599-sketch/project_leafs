@@ -1,13 +1,14 @@
 """Store large voice weights as <100 MiB git-friendly chunks, and restore them.
 
-GPT-SoVITS weights (``characters/*/tts/**/*.pth`` and ``*.ckpt``) are larger
-than GitHub's 100 MiB per-file limit, so the private repo tracks them as
-``<file>.part001``, ``<file>.part002`` ... chunks. After cloning, or whenever a
-weight file is missing, run::
+GPT-SoVITS weights (``characters/*/tts/**/*.pth`` and ``*.ckpt``) and RVC
+index files (``characters/*/rvc/**/*.index``) are larger than GitHub's 100 MiB
+per-file limit, so the private repo tracks them as ``<file>.part001``,
+``<file>.part002`` ... chunks. After cloning, or whenever a weight file is
+missing, run::
 
     python scripts/voice_model_chunks.py restore
 
-A manifest (``characters/tts_chunks_manifest.json``) records each weight's
+A manifest (``characters/voice_chunks_manifest.json``) records each file's
 size, part count and SHA-256, so restore can detect missing or corrupted parts
 and verify the merged file byte-for-byte.
 
@@ -31,18 +32,23 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 CHARS_DIR = ROOT / "characters"
-MANIFEST_PATH = CHARS_DIR / "tts_chunks_manifest.json"
-WEIGHT_SUFFIXES = {".pth", ".ckpt"}
+MANIFEST_PATH = CHARS_DIR / "voice_chunks_manifest.json"
 DEFAULT_CHUNK_MB = 90
 PART_RE = re.compile(r"^(?P<base>.+)\.part(?P<index>\d{3,})$")
 COPY_BLOCK = 8 * 1024 * 1024
 
 
 def iter_weight_files(chars_dir: Path) -> list[Path]:
-    files = [
-        p for p in chars_dir.glob("*/tts/**/*")
-        if p.is_file() and p.suffix.lower() in WEIGHT_SUFFIXES
-    ]
+    """Files stored as chunks: TTS *.pth/*.ckpt and RVC *.index."""
+    files: list[Path] = []
+    for pattern, suffixes in (
+        ("*/tts/**/*", {".pth", ".ckpt"}),
+        ("*/rvc/**/*", {".index"}),
+    ):
+        files.extend(
+            p for p in chars_dir.glob(pattern)
+            if p.is_file() and p.suffix.lower() in suffixes
+        )
     return sorted(files)
 
 

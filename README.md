@@ -52,7 +52,7 @@ Project Leaf 是一个运行在 Windows 桌面上的 AI 角色伴侣：她有自
 ### 角色包
 
 - `characters/<id>/character.json` 是唯一事实来源：角色卡、世界书、预设、Live2D、语音、触发词、Agent 角色；桌面与 QQ Bot 共用。
-- 内置 6 个角色：`mutsumi` 若叶睦（睦 / Mortis 双人格双语音）、`sakiko` 丰川祥子、`uika` 三角初华、`umiri` 八幡海铃、`nyamu` 祐天寺若麦、`mana` 纯田真奈。字段说明见 [characters/README.md](characters/README.md)。
+- 内置 11 个角色：`mutsumi` 若叶睦（睦 / Mortis 双人格双语音）、`sakiko` 丰川祥子、`uika` 三角初华、`umiri` 八幡海铃、`nyamu` 祐天寺若麦、`mana` 纯田真奈，以及 MyGO!!!!! 的 `tomori` 高松灯、`anon` 千早爱音、`taki` 椎名立希、`soyo` 长崎爽世、`rana` 要乐奈。字段说明见 [characters/README.md](characters/README.md)。
 
 ### 成人向角色扮演（NSFW）
 
@@ -76,7 +76,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# 3. 合并仓库中的语音权重分片并校验（.pth / .ckpt 以 *.partNNN 保存）
+# 3. 合并仓库中的语音权重与 RVC 索引分片并校验（*.partNNN）
 .\.venv\Scripts\python.exe scripts\voice_model_chunks.py restore
 
 # 4. 配置（复制模板后填写，或用图形化启动器）
@@ -234,7 +234,7 @@ AGENT_REQUIRE_APPROVAL=true
 ## 角色包与版权
 
 - `characters/<id>/character.json` 是唯一事实来源，说明见 [characters/README.md](characters/README.md)。
-- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重、RVC 训练模型（`characters/<id>/rvc/`、`RVC/`）等素材仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库：`characters/<id>/live2d/` 的 Live2D 模型随 git 提交；GPT-SoVITS 权重（`characters/<id>/tts/` 下的 `.pth` / `.ckpt`）以 90MB 分片（`*.partNNN`）随 git 提交，克隆后运行 `python scripts/voice_model_chunks.py restore` 合并；`characters/<id>/rvc/` 下的 RVC 模型 `.pth` 随 git 提交，`.index` 索引与 `RVC/` 运行时仍留在本地；分享包不包含任何模型与语音权重。
+- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重、RVC 训练模型（`characters/<id>/rvc/`、`RVC/`）等素材仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库：`characters/<id>/live2d/` 的 Live2D 模型随 git 提交；GPT-SoVITS 权重（`characters/<id>/tts/` 下的 `.pth` / `.ckpt`）以 90MB 分片（`*.partNNN`）随 git 提交，克隆后运行 `python scripts/voice_model_chunks.py restore` 合并；`characters/<id>/rvc/` 下的 RVC 模型 `.pth` 随 git 提交，`.index` 索引以 `*.partNNN` 分片随 git 提交（克隆后运行 `python scripts/voice_model_chunks.py restore` 合并），`RVC/` 运行时仍留在本地；分享包不包含任何模型与语音权重。
 - 仓库已包含 6 个角色的 Live2D 模型；如需重新下载，可执行 `python scripts/fetch_character_model.py --character sakiko`（拉取社区镜像的 341 祥子模型到 `characters/sakiko/live2d/`，仅个人使用），也支持 `--character mana`。注意该脚本依赖已登录的 `gh` CLI 或可直连 GitHub。
 
 ---
@@ -276,6 +276,6 @@ project_leaf/
 
 - **`Project Leaf.exe` 不存在**：它是本地打包产物，不入 git。先跑一次 `launch.bat` 建好 `.venv`，再执行 `.\.venv\Scripts\python.exe scripts\build_launcher_exe.py`。
 - **页面空白 / 角色模型不显示**：确认 `ui/libs/` 里的 js 文件完整；Live2D 模型已随仓库提供，位于 `characters/<id>/live2d/`（如缺失可按 [characters/README.md](characters/README.md) 补齐）。
-- **没有声音**：默认引擎 RVC 需要先跑 `scripts/setup_rvc.py` 并放入 `.pth` / `.index`；若刚克隆仓库，先运行 `python scripts/voice_model_chunks.py restore` 把 GPT-SoVITS 权重分片合并回 `.pth` / `.ckpt`；否则可在启动器「语音」页改为 `pyttsx3` 或关闭语音播报。角色没有语音模型时仍可文字聊天。
+- **没有声音**：默认引擎 RVC 需要先跑 `scripts/setup_rvc.py` 并放入 `.pth` / `.index`；若刚克隆仓库，先运行 `python scripts/voice_model_chunks.py restore` 把 GPT-SoVITS 权重与 RVC 索引分片合并回原文件；否则可在启动器「语音」页改为 `pyttsx3` 或关闭语音播报。角色没有语音模型时仍可文字聊天。
 - **API 请求被拦截**：模型供应商可能有服务端内容审核，尤其是成人向内容；换供应商或本地模型才能解决。
 - **端口 / 网络被代理干扰**：RVC（9890）、GPT-SoVITS（9880）、NapCatQQ（3000 / 3001）均走本机回环；若本机代理异常，可临时清空代理变量再启动。

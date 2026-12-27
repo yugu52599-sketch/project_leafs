@@ -14,7 +14,7 @@ characters/
 │  ├─ character.json            # 角色包配置（唯一入口）
 │  ├─ role_card.json            # 桌面角色卡（与用户的关系）
 │  ├─ role_card_bot.json        # Bot 群聊角色卡
-│  ├─ live2d/                   # Live2D 模型（不进 git / 分享包）
+│  ├─ live2d/                   # Live2D 模型（随私人仓库提交，不进分享包）
 │  │  └─ 338_casual-2023/
 │  ├─ tts/                      # GPT-SoVITS 权重与参考音频（不进 git / 分享包）
 │  │  ├─ mutsumi/               # *.ckpt = GPT，*.pth = SoVITS，+ 参考 wav
@@ -59,7 +59,7 @@ characters/
 >
 > Live2D 模型来自社区镜像 `beiqi7/live2d-mygo-mujica`（Bestdori 素材，仅限个人学习使用）：`0xx_casual-2023/` 是模型本体，`0xx_general/` 是共享动作与表情目录，两者必须放在同一父目录下（`index.json` 用 `../0xx_general/...` 相对引用）。`sakiko` 也补了 `035_general/`，她原有的 `341_jh_school_winter-2023/index.json` 同样引用 `../035_general/`。
 
-> 权重与模型文件（`live2d/`、`tts/`）不进 git、不进分享包；`emotions/` 目前只在本地/仓库内使用，分享包会排除。
+> Live2D 模型（`live2d/`）随本私人仓库提交、不进分享包；语音权重（`tts/`、`rvc/`）仍留在本地、不进 git；`emotions/` 在仓库内使用，分享包会排除。
 
 ## `character.json` 字段（format: `character-v1`）
 
@@ -79,7 +79,7 @@ characters/
 
 1. 新建 `characters/<id>/character.json`（可复制现有包改字段，`id` 与目录名一致）。
 2. 放入角色卡（`role-card-v1` JSON，参考 `characters/mutsumi/role_card.json` 的结构：核心身份 / 原作背景 / 性格与行为规则 / 说话风格 / 与用户的关系（桌面版）/ 示例对话 / 行为边界与反 OOC）、可选世界书/预设。
-3. `desktop.live2d.model_path` 指向 Live2D 模型（`.moc` 或 `.moc3`），模型放 `characters/<id>/live2d/`（不进 git / 分享包）。
+3. `desktop.live2d.model_path` 指向 Live2D 模型（`.moc` 或 `.moc3`），模型放 `characters/<id>/live2d/`（随私人仓库提交，不进分享包）。
 4. 想让她出声：
    - **RVC（默认）**：把模型 `*.pth` 与索引 `*.index`（ASCII 文件名）放进 `characters/<id>/rvc/`，然后在启动器「语音 → 角色语音模型」里按角色/语音填模型文件（也可直接改 `character.json` 的 `voices[].rvc`）。`f0_up_key` 是变调半音；`base_tts.voice` 可单独覆盖全局 `EDGE_TTS_VOICE`。
    - **GPT-SoVITS**（可选切回）：权重放 `characters/<id>/tts/<voice_id>/`，在「角色语音模型」的 GPT-SoVITS 区填 `gpt_model_path`（`*.ckpt`）、`sovits_model_path`（`*.pth`）与参考音频/文本。
@@ -89,4 +89,4 @@ characters/
 
 ## 版权提醒
 
-BanG Dream! 角色模型、语音参考音频、GPT-SoVITS 权重等素材**仅限个人学习使用，请勿公开传播或商用**。分享包脚本（`scripts/prepare_share.py`）会排除 `characters/*/live2d/`、`characters/*/tts/`、`characters/*/emotions/` 等目录，它们也不会进入 git。
+BanG Dream! 角色模型、语音参考音频、GPT-SoVITS 权重等素材**仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库，`characters/*/live2d/` 的 Live2D 模型随 git 提交；语音权重（`characters/*/tts/`、`characters/*/rvc/`）不进 git。分享包脚本（`scripts/prepare_share.py`）仍会排除 `characters/*/live2d/`、`characters/*/tts/`、`characters/*/emotions/` 等目录。

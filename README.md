@@ -231,8 +231,8 @@ AGENT_REQUIRE_APPROVAL=true
 ## 角色包与版权
 
 - `characters/<id>/character.json` 是唯一事实来源，说明见 [characters/README.md](characters/README.md)。
-- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重、RVC 训练模型（`characters/<id>/rvc/`、`RVC/`）等素材仅限个人学习使用，请勿公开传播或商用**；这些目录不进 git、不进分享包。
-- 模型下载：`python scripts/fetch_character_model.py --character sakiko`（拉取社区镜像的 341 祥子模型到 `characters/sakiko/live2d/`，仅个人使用）；也支持 `--character mana`。注意该脚本依赖已登录的 `gh` CLI 或可直连 GitHub。
+- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重、RVC 训练模型（`characters/<id>/rvc/`、`RVC/`）等素材仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库，`characters/<id>/live2d/` 的 Live2D 模型随 git 提交；语音权重（`characters/<id>/tts/`、`rvc/`、`RVC/`）体积较大仍留在本地、不进 git；分享包不包含任何模型与语音权重。
+- 仓库已包含 6 个角色的 Live2D 模型；如需重新下载，可执行 `python scripts/fetch_character_model.py --character sakiko`（拉取社区镜像的 341 祥子模型到 `characters/sakiko/live2d/`，仅个人使用），也支持 `--character mana`。注意该脚本依赖已登录的 `gh` CLI 或可直连 GitHub。
 
 ---
 
@@ -272,7 +272,7 @@ project_leaf/
 ## 常见问题
 
 - **`Project Leaf.exe` 不存在**：它是本地打包产物，不入 git。先跑一次 `launch.bat` 建好 `.venv`，再执行 `.\.venv\Scripts\python.exe scripts\build_launcher_exe.py`。
-- **页面空白 / 角色模型不显示**：确认 `ui/libs/` 里的 js 文件完整；Live2D 模型需要按 [characters/README.md](characters/README.md) 放入 `characters/<id>/live2d/`。
+- **页面空白 / 角色模型不显示**：确认 `ui/libs/` 里的 js 文件完整；Live2D 模型已随仓库提供，位于 `characters/<id>/live2d/`（如缺失可按 [characters/README.md](characters/README.md) 补齐）。
 - **没有声音**：默认引擎 RVC 需要先跑 `scripts/setup_rvc.py` 并放入 `.pth` / `.index`；否则可在启动器「语音」页改为 `pyttsx3` 或关闭语音播报。角色没有语音模型时仍可文字聊天。
 - **API 请求被拦截**：模型供应商可能有服务端内容审核，尤其是成人向内容；换供应商或本地模型才能解决。
 - **端口 / 网络被代理干扰**：RVC（9890）、GPT-SoVITS（9880）、NapCatQQ（3000 / 3001）均走本机回环；若本机代理异常，可临时清空代理变量再启动。

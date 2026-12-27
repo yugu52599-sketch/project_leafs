@@ -6,7 +6,6 @@ __pycache__/
 *.pyc
 GPT-SoVITS-*/
 NapCat-OneKey/
-characters/*/live2d/
 characters/*/tts/
 characters/*/rvc/
 RVC/

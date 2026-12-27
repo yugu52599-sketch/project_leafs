@@ -160,6 +160,10 @@ class MyGOPackTests(unittest.TestCase):
             self.assertIsNotNone(voices[0].rvc)
             self.assertTrue((ROOT / voices[0].rvc["model_path"]).is_file())
             self.assertTrue((ROOT / voices[0].rvc["index_path"]).is_file())
+            self.assertIsNotNone(voices[0].gpt_sovits)
+            self.assertTrue((ROOT / voices[0].gpt_sovits["gpt_model_path"]).is_file())
+            self.assertTrue((ROOT / voices[0].gpt_sovits["sovits_model_path"]).is_file())
+            self.assertTrue((ROOT / voices[0].gpt_sovits["ref_wav"]).is_file())
             for card in ("role_card.json", "role_card_bot.json"):
                 card_data = json.loads((CHARS / cid / card).read_text(encoding="utf-8"))
                 self.assertEqual(card_data["format"], "role-card-v1")

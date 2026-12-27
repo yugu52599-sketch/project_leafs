@@ -66,7 +66,7 @@ characters/
    # character.json + role_card.json + role_card_bot.json
    # live2d/{0xx_casual-2023, 0xx_general}/
    # rvc/<id>.pth + <id>.index（索引大文件以 *.partNNN 分片进私人仓库）
-   # tts/<id>/（GPT-SoVITS 权重与参考音频，待用户放入）
+   # tts/<id>/（MyGO_<角色名>_v2pp.ckpt / .pth + ref_<id>.wav 参考音频）
 ```
 
 > `uika` / `umiri` / `nyamu` 暂时没有 `emotions/` 情绪参考音频；它们的 RVC 模型 `characters/<id>/rvc/<id>.pth` 已随私人仓库提供（无 `.index`，RVC 会自动跳过缺失索引），在启动器里可直接选用。要同屏显示，需在 `.env` 的 `ACTIVE_CHARACTERS`（或启动器「角色」页）里勾选。
@@ -77,7 +77,7 @@ characters/
 
 > Live2D 模型（`live2d/`）随本私人仓库提交、不进分享包；GPT-SoVITS 权重（`tts/` 下 `.pth` / `.ckpt`）和 RVC 索引（`rvc/` 下 `.index`）以 90MB 分片（`*.partNNN`）随私人仓库提交，克隆后运行 `python scripts/voice_model_chunks.py restore` 合并并校验回原文件；RVC 模型 `.pth`（`rvc/`）直接随私人仓库提交；`emotions/` 在仓库内使用，分享包会排除。
 >
-> MyGO!!!!! 五位成员（`tomori` / `anon` / `taki` / `soyo` / `rana`）的 Live2D 来自同一社区仓库的 `036_casual-2023` / `037_casual-2023` / `038_casual-2023` / `039_casual-2023` / `040_casual-2023` 及对应 `*_general/` 目录；RVC 模型与索引来自桌面 `RVC语音模型/MYGO全员/`。它们的 `character.json` 暂未配置 GPT-SoVITS 权重（等用户放入 `characters/<id>/tts/<id>/` 后再补）。
+> MyGO!!!!! 五位成员（`tomori` / `anon` / `taki` / `soyo` / `rana`）的 Live2D 来自同一社区仓库的 `036_casual-2023` / `037_casual-2023` / `038_casual-2023` / `039_casual-2023` / `040_casual-2023` 及对应 `*_general/` 目录；RVC 模型与索引来自桌面 `RVC语音模型/MYGO全员/`；GPT-SoVITS 权重来自桌面同名角色文件夹的 `MyGO_<角色名>_v2pp.ckpt` / `.pth`，参考音频由训练集里的语音转为 `ref_<id>.wav`，已在各自 `character.json` 中配置。
 
 ## `character.json` 字段（format: `character-v1`）
 

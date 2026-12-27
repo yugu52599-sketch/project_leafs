@@ -57,6 +57,13 @@
             "pitch": "-2Hz",
             "volume": "+0%"
           }
+        },
+        "gpt_sovits": {
+          "gpt_model_path": "characters/taki/tts/taki/MyGO_椎名立希_v2pp.ckpt",
+          "sovits_model_path": "characters/taki/tts/taki/MyGO_椎名立希_v2pp.pth",
+          "ref_wav": "characters/taki/tts/taki/ref_taki.wav",
+          "prompt_text": "わかってる。私がただ、つまらない見栄を張ってるだけ",
+          "prompt_lang": "ja"
         }
       }
     ]

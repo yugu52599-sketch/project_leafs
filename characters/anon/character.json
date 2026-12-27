@@ -57,6 +57,13 @@
             "pitch": "+4Hz",
             "volume": "+0%"
           }
+        },
+        "gpt_sovits": {
+          "gpt_model_path": "characters/anon/tts/anon/MyGO_千早爱音_v2pp.ckpt",
+          "sovits_model_path": "characters/anon/tts/anon/MyGO_千早爱音_v2pp.pth",
+          "ref_wav": "characters/anon/tts/anon/ref_anon.wav",
+          "prompt_text": "えっへへ〜、ありがとうございます！あれ、デザインしたの私なんです",
+          "prompt_lang": "ja"
         }
       }
     ]

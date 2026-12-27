@@ -57,6 +57,13 @@
             "pitch": "+0Hz",
             "volume": "+0%"
           }
+        },
+        "gpt_sovits": {
+          "gpt_model_path": "characters/tomori/tts/tomori/MyGO_高松灯_v2pp.ckpt",
+          "sovits_model_path": "characters/tomori/tts/tomori/MyGO_高松灯_v2pp.pth",
+          "ref_wav": "characters/tomori/tts/tomori/ref_tomori.wav",
+          "prompt_text": "高松燈、です。よろしくお願いします",
+          "prompt_lang": "ja"
         }
       }
     ]

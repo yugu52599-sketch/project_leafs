@@ -9,6 +9,18 @@
       "parts": 4
     },
     {
+      "path": "characters/anon/tts/anon/MyGO_千早爱音_v2pp.ckpt",
+      "size": 155312893,
+      "sha256": "52a8b378a1dff214cc93f9c555e70731949b853142bb9a29847fe9ddb007b27d",
+      "parts": 2
+    },
+    {
+      "path": "characters/anon/tts/anon/MyGO_千早爱音_v2pp.pth",
+      "size": 172764966,
+      "sha256": "cd4e5414f222615bf2af569c909ccc8f5208514053ad63aa4ecbd5492421c7f0",
+      "parts": 2
+    },
+    {
       "path": "characters/mana/tts/mana/純田真奈_v2pp.ckpt",
       "size": 155312893,
       "sha256": "5b49c9aa70b6b424bd93779e45c01b06f70f2964db4fc5499dba10176a90feff",
@@ -63,6 +75,18 @@
       "parts": 2
     },
     {
+      "path": "characters/rana/tts/rana/MyGO_要乐奈_v2pp.ckpt",
+      "size": 155312893,
+      "sha256": "41a11ffc36574a5d3bd7561c4a821f3361ab0e54965670f6bc1e3f1cf56f24c8",
+      "parts": 2
+    },
+    {
+      "path": "characters/rana/tts/rana/MyGO_要乐奈_v2pp.pth",
+      "size": 172764966,
+      "sha256": "89e00346c062e5dd4f6837d54d8a50d02eac15b3ca9b77f90951753784e0a912",
+      "parts": 2
+    },
+    {
       "path": "characters/sakiko/tts/sakiko/Mujica_豊川祥子_白_v2pp.ckpt",
       "size": 155312295,
       "sha256": "f22c0980a22c4327e4c759b65c081db1dd0cf202a13779cacd86228ce3572641",
@@ -81,15 +105,51 @@
       "parts": 3
     },
     {
+      "path": "characters/soyo/tts/soyo/MyGO_长崎素世_v2pp.ckpt",
+      "size": 155312893,
+      "sha256": "565ff75f1aeb9427f19087f132c6c7c3bb85c2794ea394f90fba902b4d7da66d",
+      "parts": 2
+    },
+    {
+      "path": "characters/soyo/tts/soyo/MyGO_长崎素世_v2pp.pth",
+      "size": 172764966,
+      "sha256": "892b4a76e30e1b0f4a6ef6225c61d1a6cc5bf34c2a23504f50990ec14847f8db",
+      "parts": 2
+    },
+    {
       "path": "characters/taki/rvc/taki.index",
       "size": 462246539,
       "sha256": "e5341f7675ee0232fd117fbc4098ef56b4241942f7cd8d166efaa9ca479c46be",
       "parts": 5
     },
     {
+      "path": "characters/taki/tts/taki/MyGO_椎名立希_v2pp.ckpt",
+      "size": 155312594,
+      "sha256": "350aa43e906cddef45c539dd0f7e8398fc9786d53350c3c5d9599fcb857a3cb4",
+      "parts": 2
+    },
+    {
+      "path": "characters/taki/tts/taki/MyGO_椎名立希_v2pp.pth",
+      "size": 172764966,
+      "sha256": "b800e7039350ae20fcc96297bb58ee4ce96eec70ebf219b288de29500c60cfa0",
+      "parts": 2
+    },
+    {
       "path": "characters/tomori/rvc/tomori.index",
       "size": 145434659,
       "sha256": "89355ffbb3da0de5e8d236e3eba4b817efd3fc8e4880bc6c966f284ad9cdb6b7",
+      "parts": 2
+    },
+    {
+      "path": "characters/tomori/tts/tomori/MyGO_高松灯_v2pp.ckpt",
+      "size": 155312594,
+      "sha256": "8beff8f687c67d89b3b0cd6706fb43804d79a3e23bdcca9b05c262b4ed380130",
+      "parts": 2
+    },
+    {
+      "path": "characters/tomori/tts/tomori/MyGO_高松灯_v2pp.pth",
+      "size": 172764966,
+      "sha256": "8d06f94ec7ce2a7cc83fd4a7c69d08938b67278acc647490aa46fb2182dd2c35",
       "parts": 2
     },
     {

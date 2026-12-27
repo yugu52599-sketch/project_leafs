@@ -10,8 +10,9 @@ NapCat-OneKey/
 # python scripts/voice_model_chunks.py restore 合并
 characters/*/tts/**/*.pth
 characters/*/tts/**/*.ckpt
-characters/*/rvc/
-RVC/
+# RVC 模型的 .pth 随私人仓库提交；索引文件通常很大，留在本地
+characters/*/rvc/**/*.index
+/RVC/
 docs/mockups/
 .superpowers/
 .ccgui/

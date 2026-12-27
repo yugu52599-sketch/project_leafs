@@ -106,7 +106,7 @@ python -m src.launcher
 .\.venv\Scripts\python.exe scripts\setup_rvc.py
 ```
 
-模型 `.pth` / `.index`（ASCII 文件名）放到 `characters/<id>/rvc/`，并在 `characters/<id>/character.json` 的 `voices[].rvc` 里指向它（或用启动器「语音 → 角色语音模型」配置）。
+仓库已包含 `mutsumi` / `sakiko` / `uika` / `umiri` / `nyamu` 的 RVC 模型（`characters/<id>/rvc/<id>.pth`，暂无 `.index`，RVC 会自动跳过缺失索引）；`mana` 与 Mutsumi 的 Mortis 语音暂无 RVC 模型。补充或更换模型时，把 `.pth` / `.index`（ASCII 文件名）放到 `characters/<id>/rvc/`，并在 `characters/<id>/character.json` 的 `voices[].rvc` 里指向它（或用启动器「语音 → 角色语音模型」配置）。
 
 ---
 
@@ -234,7 +234,7 @@ AGENT_REQUIRE_APPROVAL=true
 ## 角色包与版权
 
 - `characters/<id>/character.json` 是唯一事实来源，说明见 [characters/README.md](characters/README.md)。
-- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重、RVC 训练模型（`characters/<id>/rvc/`、`RVC/`）等素材仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库：`characters/<id>/live2d/` 的 Live2D 模型随 git 提交；GPT-SoVITS 权重（`characters/<id>/tts/` 下的 `.pth` / `.ckpt`）以 90MB 分片（`*.partNNN`）随 git 提交，克隆后运行 `python scripts/voice_model_chunks.py restore` 合并；`rvc/`、`RVC/` 仍留在本地、不进 git；分享包不包含任何模型与语音权重。
+- **《BanG Dream!》角色 Live2D 模型、语音参考音频、GPT-SoVITS 权重、RVC 训练模型（`characters/<id>/rvc/`、`RVC/`）等素材仅限个人学习使用，请勿公开传播或商用**。本仓库为私人仓库：`characters/<id>/live2d/` 的 Live2D 模型随 git 提交；GPT-SoVITS 权重（`characters/<id>/tts/` 下的 `.pth` / `.ckpt`）以 90MB 分片（`*.partNNN`）随 git 提交，克隆后运行 `python scripts/voice_model_chunks.py restore` 合并；`characters/<id>/rvc/` 下的 RVC 模型 `.pth` 随 git 提交，`.index` 索引与 `RVC/` 运行时仍留在本地；分享包不包含任何模型与语音权重。
 - 仓库已包含 6 个角色的 Live2D 模型；如需重新下载，可执行 `python scripts/fetch_character_model.py --character sakiko`（拉取社区镜像的 341 祥子模型到 `characters/sakiko/live2d/`，仅个人使用），也支持 `--character mana`。注意该脚本依赖已登录的 `gh` CLI 或可直连 GitHub。
 
 ---

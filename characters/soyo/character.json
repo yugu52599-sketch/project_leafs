@@ -1,0 +1,100 @@
+{
+  "format": "character-v1",
+  "id": "soyo",
+  "name": "长崎爽世",
+  "aliases": [
+    "爽世",
+    "素世",
+    "长崎爽世",
+    "长崎素世",
+    "爽世酱",
+    "soyo"
+  ],
+  "accent_color": "#C99AAA",
+  "self_description": "棕色长发的少女",
+  "desktop": {
+    "role_card_path": "characters/soyo/role_card.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "presets/preset_clean.json",
+    "live2d": {
+      "model_path": "characters/soyo/live2d/039_casual-2023/index.json",
+      "idle_motion": "idle01",
+      "expressions": {
+        "soyo": {
+          "normal": "idle01",
+          "excited": "smile02",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      },
+      "motions": {
+        "soyo": {
+          "normal": "idle01",
+          "excited": "smile02",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      }
+    },
+    "voices": [
+      {
+        "id": "soyo",
+        "display_name": "爽世",
+        "default": true,
+        "trigger_keywords": [],
+        "rvc": {
+          "model_path": "characters/soyo/rvc/soyo.pth",
+          "index_path": "characters/soyo/rvc/soyo.index",
+          "speaker_id": 0,
+          "f0_up_key": 0,
+          "f0_method": "rmvpe",
+          "index_rate": 0.75,
+          "rms_mix_rate": 0.25,
+          "protect": 0.33,
+          "filter_radius": 3,
+          "base_tts": {
+            "voice": "zh-CN-XiaoxiaoNeural",
+            "rate": "+0%",
+            "pitch": "+0Hz",
+            "volume": "+0%"
+          }
+        }
+      }
+    ]
+  },
+  "bot": {
+    "role_card_path": "characters/soyo/role_card_bot.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "",
+    "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。",
+    "trigger_keywords": [
+      "长崎爽世",
+      "爽世",
+      "素世",
+      "小爽世",
+      "soyo",
+      "换爽世",
+      "切爽世",
+      "叫爽世",
+      "爽世出来"
+    ],
+    "switch_notice": "……嗯，我在哦。慢慢说就好。",
+    "supports_mortis_voice": false,
+    "force_voice": null,
+    "reply_mode": "dialogue"
+  },
+  "agent": {
+    "role": "companion",
+    "tools": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "list_dir",
+      "grep",
+      "run_command",
+      "web_fetch"
+    ],
+    "model_profile": "",
+    "persona_note": ""
+  }
+}

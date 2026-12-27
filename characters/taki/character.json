@@ -1,0 +1,99 @@
+{
+  "format": "character-v1",
+  "id": "taki",
+  "name": "椎名立希",
+  "aliases": [
+    "立希",
+    "椎名立希",
+    "小立希",
+    "立希酱",
+    "taki"
+  ],
+  "accent_color": "#4A73C0",
+  "self_description": "黑棕色长发的少女",
+  "desktop": {
+    "role_card_path": "characters/taki/role_card.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "presets/preset_clean.json",
+    "live2d": {
+      "model_path": "characters/taki/live2d/040_casual-2023/index.json",
+      "idle_motion": "idle01",
+      "expressions": {
+        "taki": {
+          "normal": "idle01",
+          "excited": "smile01",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      },
+      "motions": {
+        "taki": {
+          "normal": "idle01",
+          "excited": "smile01",
+          "cold": "angry01",
+          "doubt": "surprised01"
+        }
+      }
+    },
+    "voices": [
+      {
+        "id": "taki",
+        "display_name": "立希",
+        "default": true,
+        "trigger_keywords": [],
+        "rvc": {
+          "model_path": "characters/taki/rvc/taki.pth",
+          "index_path": "characters/taki/rvc/taki.index",
+          "speaker_id": 0,
+          "f0_up_key": 0,
+          "f0_method": "rmvpe",
+          "index_rate": 0.75,
+          "rms_mix_rate": 0.25,
+          "protect": 0.33,
+          "filter_radius": 3,
+          "base_tts": {
+            "voice": "zh-CN-XiaoyiNeural",
+            "rate": "+0%",
+            "pitch": "-2Hz",
+            "volume": "+0%"
+          }
+        }
+      }
+    ]
+  },
+  "bot": {
+    "role_card_path": "characters/taki/role_card_bot.json",
+    "world_book_path": "world_book_mygo_mujica.json",
+    "preset_json_path": "",
+    "base_prompt": "在不违背角色卡与设定的前提下，用自然的中文口语回复。不要输出动作描写、旁白或场景叙述。",
+    "trigger_keywords": [
+      "椎名立希",
+      "立希",
+      "小立希",
+      "立希酱",
+      "taki",
+      "换立希",
+      "切立希",
+      "叫立希",
+      "立希出来"
+    ],
+    "switch_notice": "……找我什么事？说吧。",
+    "supports_mortis_voice": false,
+    "force_voice": null,
+    "reply_mode": "dialogue"
+  },
+  "agent": {
+    "role": "companion",
+    "tools": [
+      "read_file",
+      "write_file",
+      "edit_file",
+      "list_dir",
+      "grep",
+      "run_command",
+      "web_fetch"
+    ],
+    "model_profile": "",
+    "persona_note": ""
+  }
+}

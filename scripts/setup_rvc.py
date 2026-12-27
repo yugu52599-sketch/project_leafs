@@ -44,7 +44,7 @@ ASSETS = (
 )
 FFMPEG_FILES = ("ffmpeg.exe", "ffprobe.exe")
 MIN_BINARY = 1024 * 1024
-MIN_ASSET = 1024
+MIN_ASSET = 128  # some HF config JSON files are only a few hundred bytes
 
 
 def log(msg: str) -> None:
